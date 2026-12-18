@@ -1,0 +1,5 @@
+#showtooltip Regrowth
+/run HoTTarget_Mark("Regrowth")
+/targetexact Ala'ro
+/cast Regrowth
+/targetlasttarget

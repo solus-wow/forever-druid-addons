@@ -1,0 +1,5 @@
+#showtooltip Rejuvenation
+/run HoTTarget_Mark("Rejuvenation")
+/targetexact Ala'ro
+/cast Rejuvenation
+/targetlasttarget

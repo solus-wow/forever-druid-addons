@@ -1,0 +1,83 @@
+<div align="center">
+
+# 🌿 Forever Druid Toolkit
+
+**Small, focused addons and macros for Druids in WoW Forever.**
+Resto, Bear or Cat: tools that show you what matters, without the clutter.
+
+[**⬇ Download the latest release**](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip)
+
+</div>
+
+---
+
+## What's inside
+
+### 🍃 HoTTarget (Restoration)
+Keep one NPC alive with HoTs: made for **Ala'ro**.
+- Big **Rejuvenation / Regrowth** countdowns you can read mid-fight (white → yellow → red)
+- When a HoT expires, the moment **Bloom** heals, the icon flashes green **BLOOM: recast** with a sound
+- Works through the included macros, so your mouseover healing and current target are never touched
+
+### 💧 Innervate Follow (Restoration / any Druid)
+Look after your healing partner's mana.
+- Their **mana bar** plus a one-click **Innervate** button (works in combat)
+- The button **glows** when they drop under 20% and Innervate is ready
+- Pop-out list of every mana user in the group: click a name to switch
+
+### ⌨️ Macros
+Copy-paste macros in the [`Macros`](Macros) folder:
+| Macro | Spec | |
+|---|---|---|
+| **Bear one-button** | Bear | Demoralizing Roar → Faerie Fire on a new target, then Primal Bite when ready, else Lacerate |
+| **Rejuv / Regrowth on Ala'ro** | Resto | Heals Ala'ro and puts your old target back (feeds HoTTarget) |
+
+---
+
+## Install (2 minutes)
+
+1. **Download** the [zip](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip) and **unzip** it.
+2. Copy the addon folders (`HoTTarget`, `InnervateFollow`) into your addons folder:
+   - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
+   - **Mac:** `Applications/World of Warcraft/_forever_/Interface/AddOns`
+3. **Restart WoW** (or `/reload`). Tick them in the AddOns list on the character screen.
+
+Only want one? Copy only that folder. Macros don't need installing: open the `.txt`, copy, paste into `/macro`.
+
+---
+
+## HoTTarget: setup
+
+1. Make the two macros from [`Macros/alaro-rejuvenation.txt`](Macros/alaro-rejuvenation.txt) and [`Macros/alaro-regrowth.txt`](Macros/alaro-regrowth.txt).
+2. Type `/hott test`, **shift-drag** the icons where you like, then `/hott test` again.
+3. In the fight: when an icon glows **BLOOM: recast**, hit that macro again.
+
+| Command | Does |
+|---|---|
+| `/hott test` | show / move the icons |
+| `/hott sound` | sound on / off |
+| `/hott name <npc>` | use it for a different NPC |
+| `/hott reset` | icons back to the middle |
+
+Only HoTs cast **through the macros** are tracked. Default durations: Rejuv 15s / Regrowth 27s (talented).
+
+## Innervate Follow: setup
+
+1. In a group, **target your healing partner** and type `/if set` (or `/if set Name`).
+2. A small bar appears with their mana and an Innervate button. When it glows, click it.
+
+| Command | Does |
+|---|---|
+| `/if set [Name]` | pick your partner (your target if no name) |
+| `/if pct 20` | change the "low mana" % |
+| `/if test` | flash it for 5s; **shift-drag** to move |
+| `/if on` / `/if off` / `/if reset` | on / off / reset position |
+
+---
+
+<div align="center">
+
+Made by a Druid, for Druids. Bugs or ideas → open an issue on this page.
+MIT licensed, free to use and modify.
+
+</div>

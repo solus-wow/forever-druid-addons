@@ -1,0 +1,5 @@
+## Interface: 16001, 11509
+## Title: Innervate Follow
+## Notes: Innervate icon pops up when your partner healer is low on mana - click to Innervate them
+## SavedVariablesPerCharacter: InnervateFollowDB
+InnervateFollow.lua

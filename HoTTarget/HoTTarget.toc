@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: HoTTarget
+## Notes: Big Rejuv/Regrowth countdowns for one NPC you must keep healed (Ala'ro) + BLOOM flash when a HoT runs out. /hott
+## SavedVariables: HoTTargetDB
+HoTTarget.lua
