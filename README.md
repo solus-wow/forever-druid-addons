@@ -3,7 +3,7 @@
 # 🌿 Forever Druid Toolkit
 
 **Small, focused addons and macros for Druids in WoW Forever.**
-Resto, Bear or Cat: tools that show you what matters, without the clutter.
+Resto, Balance or Feral: tools that show you what matters, without the clutter.
 
 [**⬇ Download the latest release**](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip)
 
@@ -25,11 +25,17 @@ Look after your healing partner's mana.
 - The button **glows** when they drop under 20% and Innervate is ready
 - Pop-out list of every mana user in the group: click a name to switch
 
+### 🌪️ Hurricane Staff (Balance / any Druid)
+Big Hurricane, normal weapons the rest of the time.
+- One macro: your **Hurricane staff** goes on and Hurricane starts
+- When the channel ends (finished, moved, interrupted, failed) your **normal weapons go straight back**
+- Works in combat; no other addons needed
+
 ### ⌨️ Macros
 Copy-paste macros in the [`Macros`](Macros) folder:
 | Macro | Spec | |
 |---|---|---|
-| **Bear one-button** | Bear | Demoralizing Roar → Faerie Fire on a new target, then Primal Bite when ready, else Lacerate |
+| **Hurricane staff** | Any | Staff on + Hurricane, weapons back when it ends (needs Hurricane Staff) |
 | **Rejuv / Regrowth on Ala'ro** | Resto | Heals Ala'ro and puts your old target back (feeds HoTTarget) |
 
 ---
@@ -37,7 +43,7 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 ## Install (2 minutes)
 
 1. **Download** the [zip](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip) and **unzip** it.
-2. Copy the addon folders (`HoTTarget`, `InnervateFollow`) into your addons folder:
+2. Copy the addon folders (`HoTTarget`, `InnervateFollow`, `HurricaneStaff`) into your addons folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
    - **Mac:** `Applications/World of Warcraft/_forever_/Interface/AddOns`
 3. **Restart WoW** (or `/reload`). Tick them in the AddOns list on the character screen.
@@ -60,6 +66,18 @@ Only want one? Copy only that folder. Macros don't need installing: open the `.t
 | `/hott reset` | icons back to the middle |
 
 Only HoTs cast **through the macros** are tracked. Default durations: Rejuv 15s / Regrowth 27s (talented).
+
+## Hurricane Staff: setup
+
+1. **Wield** your Hurricane staff and type `/hstaff set` (or `/hstaff set <shift-click the staff>`).
+2. Put your normal weapons back on and make the macro from [`Macros/hurricane-staff.txt`](Macros/hurricane-staff.txt).
+3. Press it: staff on, Hurricane channels, weapons back when it stops.
+
+| Command | Does |
+|---|---|
+| `/hstaff set [item]` | remember the staff (what you're wielding if no item) |
+| `/hstaff` | show the staff + the macro |
+| `/hstaff spell <name>` | use it for a different channelled spell (e.g. Tranquility) |
 
 ## Innervate Follow: setup
 
