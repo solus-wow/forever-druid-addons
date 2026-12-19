@@ -4,6 +4,7 @@
 --   3) picks its Trinketeer profile.
 -- The lit button = the mode whose ItemRack set you are actually wearing. A slim bar under the buttons lights up
 -- when your talents don't match the picked mode (click it to switch).
+-- OFF-SPEC WARNING: big red text when the gear you wear is a mode for your other talent spec (toggle in /gm).
 -- Any class. ItemRack and Trinketeer are optional (each part is skipped if the addon isn't there).
 --   /gm         options window (add modes, pick icon / spec / ItemRack set / Trinketeer profile)
 --   /gm 1..6    activate mode N        /gm lock    lock / unlock the bar (unlocked: shift-drag to move)
@@ -191,6 +192,50 @@ local function buildBar()
   place()
 end
 
+-- ---------- off-spec warning (folded in from GearSpecCheck) ----------
+-- Big red "GEAR IS OFF-SPEC" mid-screen when the gear you WEAR belongs to a mode for the other talent spec
+-- (modes set to "Any" never warn). Shows after 3s (swaps take a moment), silent, shift-drag to move,
+-- click = equip the first mode for your current spec (out of combat). Toggle in /gm.
+local warnF, mismatchSince
+local function buildWarn()
+  warnF = CreateFrame("Button", "GearModesWarn", UIParent)
+  warnF:SetSize(420, 70); warnF:SetFrameStrata("HIGH"); warnF:SetMovable(true); warnF:SetClampedToScreen(true)
+  warnF:RegisterForDrag("LeftButton")
+  warnF:SetScript("OnDragStart", function(f) if IsShiftKeyDown() then f:StartMoving() end end)
+  warnF:SetScript("OnDragStop", function(f) f:StopMovingOrSizing(); local a, _, r, x, y = f:GetPoint(); DB.warnPos = { a, r, x, y } end)
+  warnF.t = warnF:CreateFontString(nil, "OVERLAY"); warnF.t:SetFont(STANDARD_TEXT_FONT, 30, "THICKOUTLINE")
+  warnF.t:SetPoint("TOP"); warnF.t:SetTextColor(1, 0.15, 0.1); warnF.t:SetText("GEAR IS OFF-SPEC")
+  warnF.s = warnF:CreateFontString(nil, "OVERLAY"); warnF.s:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+  warnF.s:SetPoint("TOP", warnF.t, "BOTTOM", 0, -4); warnF.s:SetTextColor(1, 0.85, 0.6)
+  local ag = warnF:CreateAnimationGroup(); ag:SetLooping("BOUNCE")
+  local a = ag:CreateAnimation("Alpha"); a:SetFromAlpha(1); a:SetToAlpha(0.35); a:SetDuration(0.6)
+  warnF.ag = ag
+  warnF:SetScript("OnClick", function(f)
+    if not f.fix then return end
+    if InCombatLockdown() or UnitAffectingCombat("player") then say("armor can't be swapped in combat - it'll be fine after the fight"); return end
+    activate(f.fix)
+  end)
+  warnF:Hide()
+end
+local function checkWarn(worn)
+  if not DB or DB.noWarn then if warnF then warnF:Hide() end return end
+  local m, cs = worn and DB.modes[worn], curSpec()
+  local bad = m and m.spec and m.spec > 0 and cs and m.spec ~= cs
+  if not bad then mismatchSince = nil; if warnF then warnF.ag:Stop(); warnF:Hide() end return end
+  mismatchSince = mismatchSince or GetTime()
+  if GetTime() - mismatchSince < 3 then return end
+  if not warnF then buildWarn() end
+  local fix
+  for i, mm in ipairs(DB.modes) do if mm.spec == cs then fix = i; break end end
+  warnF.fix = fix
+  warnF.s:SetText("Talents: Spec " .. cs .. "  |  wearing: " .. (m.name or "?") ..
+    (fix and ("  |  click for " .. (DB.modes[fix].name or ("Mode " .. fix))) or ""))
+  warnF:ClearAllPoints()
+  local p = DB.warnPos
+  if p then warnF:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else warnF:SetPoint("CENTER", 0, 180) end
+  if not warnF:IsShown() then warnF:Show(); warnF.ag:Play() end
+end
+
 show = function()
   if not bar or not DB then return end
   local n = #DB.modes
@@ -222,6 +267,7 @@ show = function()
   specBar.want = want
   specBar:ClearAllPoints(); specBar:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -36 - 18); specBar:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -36 - 18)
   if want then specBar.t:SetText("Talents: click for Spec " .. want); specBar:Show() else specBar:Hide() end
+  checkWarn(worn)
 end
 
 -- ---------- popup picker ----------
@@ -355,6 +401,13 @@ local function buildOptions()
   opt.add = CreateFrame("Button", nil, opt, "UIPanelButtonTemplate"); opt.add:SetSize(110, 22); opt.add:SetPoint("BOTTOMLEFT", 14, 12)
   opt.add:SetText("+ Add mode")
   opt.lock = CreateFrame("Button", nil, opt, "UIPanelButtonTemplate"); opt.lock:SetSize(110, 22); opt.lock:SetPoint("LEFT", opt.add, "RIGHT", 8, 0)
+  opt.warn = CreateFrame("CheckButton", nil, opt, "UICheckButtonTemplate"); opt.warn:SetSize(24, 24)
+  opt.warn:SetPoint("BOTTOMRIGHT", -150, 11)
+  opt.warn.t = opt.warn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); opt.warn.t:SetPoint("LEFT", opt.warn, "RIGHT", 2, 0)
+  opt.warn.t:SetText("Off-spec warning")
+  opt.warn:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP")
+    GameTooltip:AddLine("Big red warning when the gear you wear is a mode for your other talent spec"); GameTooltip:AddLine("Modes set to Any never warn. Shift-drag the warning to move it.", 1, 1, 1); GameTooltip:Show() end)
+  opt.warn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   opt.druid = CreateFrame("CheckButton", nil, opt, "UICheckButtonTemplate"); opt.druid:SetSize(24, 24)
   opt.druid:SetPoint("LEFT", opt.lock, "RIGHT", 12, 0)
   opt.druid.t = opt.druid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); opt.druid.t:SetPoint("LEFT", opt.druid, "RIGHT", 2, 0)
@@ -457,6 +510,8 @@ local function refreshOptions()
   end)
   opt.lock:SetText(DB.locked and "Unlock bar" or "Lock bar")
   opt.lock:SetScript("OnClick", function() DB.locked = not DB.locked; refreshOptions() end)
+  opt.warn:SetChecked(not DB.noWarn)
+  opt.warn:SetScript("OnClick", function(c) DB.noWarn = (not c:GetChecked()) or nil; show() end)
   local isDruid = select(2, UnitClass("player")) == "DRUID"
   opt.druid:SetShown(isDruid)
   opt.druid:SetChecked(DB.druid and true or false)
