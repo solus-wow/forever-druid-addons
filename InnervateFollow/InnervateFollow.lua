@@ -68,7 +68,7 @@ b.name = nameFS
 local alert = CreateFrame("Frame", "InnervateFollowAlert", UIParent)
 alert:SetSize(260, 64); alert:SetFrameStrata("HIGH"); alert:SetMovable(true); alert:SetClampedToScreen(true)
 alert:RegisterForDrag("LeftButton")
-alert:SetScript("OnDragStart", function(s) if IsShiftKeyDown() then s:StartMoving() end end)
+alert:SetScript("OnDragStart", function(s) s:StartMoving() end)   -- plain click-drag (mouse is only on while it's visibly up)
 alert:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local a1, _, a2, x, y = s:GetPoint(); DB().alertPos = { a1, a2, x, y } end)
 -- the pulse runs on an INNER frame: 'alert' itself carries the mana alpha (0 = gone once they're back above the threshold)
 local aInner = CreateFrame("Frame", nil, alert); aInner:SetAllPoints()
@@ -231,6 +231,9 @@ local function tick()
     a, have = (now / max < (tonumber(DB().pct) or 10) / 100) and 1 or 0, true
   end
   if have then pcall(glowHolder.SetAlpha, glowHolder, a); pcall(bar.low.SetAlpha, bar.low, a); pcall(alert.SetAlpha, alert, a) end
+  -- draggable only when we KNOW it's showing (readable numbers, out of combat): an invisible frame must not eat clicks
+  local vis = have and not secret(a) and type(a) == "number" and a > 0.5
+  alert:EnableMouse(vis and not InCombatLockdown() and true or false)
   local c = onCD()
   if c == true then glowHolder:Hide(); alert:Hide() else glowHolder:Show(); alert:Show() end   -- only flash when Innervate is ready
   if DB().noAlert then alert:Hide() end
@@ -291,7 +294,7 @@ SlashCmdList.INNERVATEFOLLOW = function(msg)
   elseif cmd == "pct" then
     local n = tonumber(rest); if not n then say("/if pct 20") return end
     DB().pct = math.max(1, math.min(99, n)); makeCurve(); say("threshold " .. DB().pct .. "%.")
-  elseif cmd == "test" then testUntil = GetTime() + 8; if not InCombatLockdown() then anchor:Show() end; say("showing the glow + call-out for 8s - shift-drag either to move it (out of combat).")
+  elseif cmd == "test" then testUntil = GetTime() + 8; if not InCombatLockdown() then anchor:Show() end; say("showing the glow + call-out for 8s - drag the call-out to move it (shift-drag the bar).")
   elseif cmd == "alert" then DB().noAlert = not DB().noAlert or nil; say("big 'Innervate <name>' call-out " .. (DB().noAlert and "OFF" or "ON") .. ".")
   elseif cmd == "off" then DB().off = true; say("off.")
   elseif cmd == "on" then DB().off = nil; say("on.")
