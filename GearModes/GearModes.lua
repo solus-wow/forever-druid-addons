@@ -165,6 +165,30 @@ local function weaponsNow(sets)
     end
   end
 end
+-- Dec 19 (Solomon: clicking the mode I'm already in must fix my gear): after ItemRack's swap, any slot still not
+-- matching the mode's (layered) sets gets its item put on directly - ItemRack sometimes thinks a set is already on.
+-- Trinkets are left to Trinketeer; weapons/idol to the Druid form rule when that's on.
+local fixTimer
+local function fillGear(sets, tries)
+  if InCombatLockdown() or UnitAffectingCombat("player") then return end
+  local want = {}
+  for _, n in ipairs(sets) do
+    local st = rackSet(n)
+    if st and type(st.equip) == "table" then for sl, v in pairs(st.equip) do if type(sl) == "number" then want[sl] = baseID(v) end end end
+  end
+  local f = (C_Item and C_Item.EquipItemByName) or EquipItemByName; if not f then return end
+  local left = 0
+  for sl, id in pairs(want) do
+    if id and id > 0 and sl ~= 13 and sl ~= 14 and not (DB.druid and sl >= 16 and sl <= 18) then
+      local have = GetInventoryItemID("player", sl)
+      local other = (sl == 11 and 12) or (sl == 12 and 11)
+      if have ~= id and not (other and GetInventoryItemID("player", other) == id) then
+        if (C_Item.GetItemCount and C_Item.GetItemCount(id) or 0) > 0 then pcall(f, id, sl); left = left + 1 end
+      end
+    end
+  end
+  if left > 0 and (tries or 1) < 3 then fixTimer = C_Timer.NewTimer(1.5, function() fillGear(sets, (tries or 1) + 1) end) end
+end
 local function activate(i)
   local m = DB and i and DB.modes[i]; if type(m) ~= "table" then return end
   DB.active = i
@@ -183,6 +207,9 @@ local function activate(i)
     end
   end
   trinkPick(c.trink)
+  if fixTimer then fixTimer:Cancel() end
+  fixTimer = C_Timer.NewTimer(1.2 * #c.sets + 1, function() fillGear(c.sets) end)   -- after ItemRack (and the solo layer)
+  if GearModes_Druid_RefreshAll then GearModes_Druid_RefreshAll() elseif DB.druid and GearModes_DruidRefresh and not combat then GearModes_DruidRefresh() end
   if GearModes_Mouseover then GearModes_Mouseover() end
   if combat then
     if DB.druid and GearModes_DruidRefresh then GearModes_DruidRefresh() else weaponsNow(c.sets) end -- weapons follow form / the mode
