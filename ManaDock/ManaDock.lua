@@ -768,7 +768,7 @@ function ManaDock_ShoutCmd(rest)
     shout(c.innervate, true)
     local left, name = soonest(); if not safe(name) then name = nil end
     shout((c.oom:gsub("{time}", function() return fmtTime(math.max(left or 105, c.min)) end)
-      :gsub("{item}", function() return name or "Major Mana Potion" end)), true)
+      :gsub("{item}", function() return name or "Major Mana Potion" end):gsub("{player}", function() return UnitName("player") or "I" end)), true)
     return
   end
   say(("shouts %s | OOM call when every mana button is %ds+ away and mana < %d%% | /md shout on|off|min N|pct N|innervate <text>|oom <text>|test")
