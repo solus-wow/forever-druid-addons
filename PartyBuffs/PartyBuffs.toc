@@ -2,6 +2,8 @@
 ## Title: PartyBuffs
 ## Notes: Assign buffs to party members; a clickable icon shows when an assigned buff is missing or about to expire.
 ## Version: 1.0
+## IconTexture: Interface\Icons\Spell_Nature_Thorns
+## AddonCompartmentFunc: PartyBuffs_Compartment
 ## SavedVariablesPerCharacter: PartyBuffsDB
 
 PartyBuffs.lua
