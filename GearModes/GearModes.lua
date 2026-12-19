@@ -662,6 +662,14 @@ local function refreshOptions()
     if GearModes_DruidRefresh then GearModes_DruidRefresh() end end)
 end
 
+-- addon compartment (the addons button by the minimap): click = options
+function GearModes_Compartment() GearModes_Options() end
+function GearModes_CompartmentEnter(_, btn)
+  GameTooltip:SetOwner(btn or UIParent, "ANCHOR_LEFT"); GameTooltip:AddLine("GearModes")
+  GameTooltip:AddLine("Click: settings (/gm)", 1, 1, 1); GameTooltip:Show()
+end
+function GearModes_CompartmentLeave() GameTooltip:Hide() end
+
 function GearModes_Options()
   if not DB then return end -- before ADDON_LOADED
   if not opt then buildOptions(); opt:Hide() end -- new frames start shown: hide so the first /gm opens it
