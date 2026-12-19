@@ -645,7 +645,7 @@ C_Timer.NewTicker(2, function() if DB then glowTick(); if not InCombatLockdown()
 -- 1) Self-Innervate -> party/raid: "Innervating myself - full mana regen for 20s"
 -- 2) OOM call: in combat, in a group, every mana button is on a cooldown of at least DB.shout.min (30s) and your mana
 --    is under DB.shout.pct (10%; if the game hides your mana in combat it goes by the cooldowns alone) ->
---    "{player} is totally OOM - either kill the thing or run!!!". Once per dry spell (resets when a button is ready or combat ends).
+--    "{player} is totally OOM - either kill the thing or run!!!". Once per fight; re-arms only when your mana is back above 50% (or the fight ends).
 -- /md shout on|off | /md shout min <sec> | /md shout pct <n> | /md shout innervate <text> | /md shout oom <text>
 --   placeholders in the OOM text: {player} {time} {item}; /md shout test = print both to yourself
 local SH_DEF = { on = true, min = 30, pct = 10,
@@ -721,9 +721,13 @@ end
 local dry = false
 local function oomCheck()
   local c = sh()
+  if dry then   -- re-arm only once your mana is back above 50% (readable numbers only)
+    local okM, m = pcall(UnitPowerMax, "player", MANA); local okN, n = pcall(UnitPower, "player", MANA)
+    if okM and okN and safe(m) and safe(n) and m > 0 and n / m > 0.5 then dry = false end
+  end
   if NO_MANA or not c.on or not chan() or not (InCombatLockdown() or UnitAffectingCombat("player")) then dry = false; return end
   local ok, left, name = pcall(soonest)
-  if not ok or not left or left < c.min then dry = false; return end
+  if not ok or not left or left < c.min then return end   -- Dec 19: a button coming back does NOT re-arm (only mana > 50% / combat end)
   if dry or not manaLow(c.pct) then return end
   dry = true
   if not safe(name) then name = nil end
