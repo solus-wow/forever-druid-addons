@@ -37,7 +37,7 @@ One button per role: Tank / DPS / Heal / Farm, you name them.
 - The lit button = the set you're actually wearing
 - A red bar warns when your **talents don't match** the mode (click it to switch spec)
 - Big red **GEAR IS OFF-SPEC** warning when the gear you're wearing belongs to your other talent spec (click it to fix; toggle in `/gm`)
-- **Solo / Party / All** per mode: a Solo mode (e.g. a farming set) swaps in by itself when you go solo and back out when you join a group
+- **Solo/party split** per mode: tick it and the mode gets a Solo row. With the **SOLO** toggle (top of the bar) on and nobody in your group, the Solo set goes on *top* of the normal set - it only needs the slots that differ (e.g. a defensive ring + cloak for solo farming). Joining a group switches back to party gear by itself
 - Options window (`/gm`): icon, name, spec, set, profile and a **keybind** per mode
 - Druids: tick *Druid tricks* and each mode's key also shifts you into Cat / Bear / Caster, and your weapon + idol follow your form
 
@@ -94,6 +94,7 @@ Only want one? Copy only that folder. Macros don't need installing: open the `.t
 |---|---|
 | `/gm` | options window |
 | `/gm 1`..`/gm 6` | activate mode N |
+| `/gm solo` | toggle SOLO (also a keybind) |
 | `/gm lock` | lock / unlock the bar (unlocked: shift-drag) |
 | `/gm undo` / `/gm reset` | restore the last deleted mode / bar to the middle |
 

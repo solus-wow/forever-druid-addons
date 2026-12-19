@@ -4,7 +4,8 @@
 --   3) picks its Trinketeer profile.
 -- The lit button = the mode whose ItemRack set you are actually wearing. A slim bar under the buttons lights up
 -- when your talents don't match the picked mode (click it to switch).
--- GROUP column (All / Solo / Party): a Solo mode swaps in by itself when you go solo, out when you join a group.
+-- SOLO/PARTY SPLIT (checkbox per mode): a Solo set layered on top of the Party set, used while the SOLO toggle on top
+--   of the bar is on and you're not grouped (joining a group switches to Party gear by itself). /gm solo toggles.
 -- OFF-SPEC WARNING: big red text when the gear you wear is a mode for your other talent spec (toggle in /gm).
 -- Any class. ItemRack and Trinketeer are optional (each part is skipped if the addon isn't there).
 --   /gm         options window (add modes, pick icon / spec / ItemRack set / Trinketeer profile)
@@ -66,14 +67,23 @@ local function baseID(v)
   if type(v) == "number" then return v end
   if type(v) == "string" then return tonumber(v:match("^(-?%d+)")) end
 end
-local function setWorn(n)
-  local s = rackSet(n)
-  if not (s and type(s.equip) == "table") then return nil end
+-- names: one ItemRack set name, or a list layered in order (later sets override the slots they cover)
+local function setWorn(names)
+  if type(names) ~= "table" then names = { names } end
+  local merged, found = {}, false
+  for _, n in ipairs(names) do
+    local st = rackSet(n)
+    if st and type(st.equip) == "table" then
+      found = true
+      for slot, v in pairs(st.equip) do if type(slot) == "number" then merged[slot] = v end end
+    end
+  end
+  if not found then return nil end
   local skip = { [13] = true, [14] = true }
   if (DB and DB.druid) or _G.DruidSpecModeDB then skip[16], skip[17], skip[18] = true, true, true end -- form weapon swaps
   local any = false
-  for slot, v in pairs(s.equip) do
-    if type(slot) == "number" and not skip[slot] then
+  for slot, v in pairs(merged) do
+    if not skip[slot] then
       local want = baseID(v)
       if want then
         any = true
@@ -116,9 +126,26 @@ local setSpec = SetActiveTalentGroup or (C_SpecializationInfo and C_Specializati
 local function curSpec() local ok, s = pcall(getSpec or function() end); return ok and type(s) == "number" and s or nil end
 
 -- ---------- bar ----------
-local bar, btns, specBar = nil, {}, nil
+local bar, btns, specBar, soloBtn = nil, {}, nil, nil
 local show, bindNames
 
+-- SOLO/PARTY SPLIT: a mode with "split" has a Party config (its normal set + profile) and a Solo config.
+-- The SOLO toggle on top of the bar (on + not in a group) uses the Solo config: the Party set goes on first,
+-- then the Solo set on top - the Solo set only needs the slots that differ (ItemRack sets equip only their own
+-- slots), everything else falls through to the Party set. Joining a group switches back by itself.
+local function grouped() return (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) or false end
+local function soloActive() return DB and DB.soloOn and not grouped() or false end
+local function hasSplit() for _, m in ipairs(DB.modes) do if m.split then return true end end return false end
+local function cfg(m)   -- { sets = {layered set names}, trink = profile, solo = bool }
+  if m and m.split and soloActive() and type(m.solo) == "table" then
+    local t = {}
+    if m.set then t[#t + 1] = m.set end
+    if m.solo.set and m.solo.set ~= m.set then t[#t + 1] = m.solo.set end
+    return { sets = t, trink = m.solo.trink or m.trink, solo = true }
+  end
+  return { sets = { m and m.set }, trink = m and m.trink }
+end
+local layerTimer
 local function activate(i)
   local m = DB and i and DB.modes[i]; if type(m) ~= "table" then return end
   DB.active = i
@@ -127,46 +154,41 @@ local function activate(i)
   local cs = curSpec()
   local specNote = (m.spec and m.spec > 0 and cs and cs ~= m.spec) and (" - talents are Spec " .. cs .. ", click the red bar for Spec " .. m.spec) or ""
   local IR = _G.ItemRack
-  if m.set and type(IR) == "table" and type(IR.EquipSet) == "function" then
-    if rackSet(m.set) then pcall(IR.EquipSet, m.set)
-    else say("no ItemRack set '" .. m.set .. "'") end
+  local c = cfg(m)
+  if layerTimer then layerTimer:Cancel(); layerTimer = nil end
+  if type(IR) == "table" and type(IR.EquipSet) == "function" then
+    for k, n in ipairs(c.sets) do
+      if not rackSet(n) then say("no ItemRack set '" .. n .. "'")
+      elseif k == 1 then pcall(IR.EquipSet, n)
+      else layerTimer = C_Timer.NewTimer(1.2 * (k - 1), function() layerTimer = nil; pcall(IR.EquipSet, n) end) end -- after the base swap lands
+    end
   end
-  trinkPick(m.trink)
-  say(("|cffffffff%s|r%s%s"):format(m.name or ("Mode " .. i), combat and " (gear swaps after combat)" or "", specNote))
+  trinkPick(c.trink)
+  say(("|cffffffff%s|r%s%s%s"):format(m.name or ("Mode " .. i), c.solo and " |cff66ff66(solo)|r" or "",
+    combat and " (gear swaps after combat)" or "", specNote))
   if show then show() end
 end
 function GearModes_Activate(i) if DB and bar then activate(tonumber(i)) end end
 
--- ---------- Group column: All / Solo / Party ----------
--- Switches only when your group state CHANGES (and once at login if the mode doesn't fit): joining a group while
--- a Solo mode is on -> its partner (a Party or All mode with the same Talents + Form); going solo while a mode with
--- a Solo partner is on -> that Solo mode. Your own clicks are never overridden in between.
-local function grouped() return (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) or false end
-local function partnerFor(i, solo)
-  local m = DB.modes[i]; if not m then return end
-  local function same(mm) return (mm.spec or 0) == (m.spec or 0) and mm.form == m.form end
-  for j, mm in ipairs(DB.modes) do
-    if j ~= i and same(mm) and mm.group == (solo and "solo" or "party") then return j end
-  end
-  if not solo then for j, mm in ipairs(DB.modes) do if j ~= i and same(mm) and not mm.group then return j end end end
+-- ---------- SOLO toggle ----------
+local wasGrouped
+local function reapplySplit()
+  local m = DB.active and DB.modes[DB.active]
+  if m and m.split then activate(DB.active) elseif show then show() end
 end
-local groupPend, wasGrouped
-local function groupCheck(login)
+function GearModes_ToggleSolo()
+  if not DB then return end
+  DB.soloOn = (not DB.soloOn) or nil
+  say("SOLO " .. (DB.soloOn and ("|cff66ff66ON|r" .. (grouped() and " (kicks in when you leave the group)" or "")) or "|cffaaaaaaOFF|r"))
+  reapplySplit()
+end
+local function groupCheck()
   if not DB or not bar then return end
   local g = grouped()
-  local changed = (wasGrouped ~= nil and g ~= wasGrouped) or groupPend
+  local changed = wasGrouped ~= nil and g ~= wasGrouped
   wasGrouped = g
-  if not (changed or login) then return end
-  if InCombatLockdown() or UnitAffectingCombat("player") then groupPend = true; return end
-  groupPend = false
-  local i = DB.active; local m = i and DB.modes[i]; if not m then return end
-  local j
-  if g and m.group == "solo" then j = partnerFor(i, false)
-  elseif not g and m.group == "party" then j = partnerFor(i, true)
-  elseif not g and changed and m.group ~= "solo" then j = partnerFor(i, true) end -- just left a group
-  if j then say(g and "joined a group -" or "solo -"); activate(j) end
+  if changed and DB.soloOn then say(g and "joined a group - party gear" or "solo - solo gear"); reapplySplit() end
 end
-
 
 local function iconOf(m) return tex(m.icon) or setIcon(m.set) or "Interface\\Icons\\INV_Misc_QuestionMark" end
 
@@ -200,13 +222,35 @@ local function buildBar()
       local m = DB.modes[i]; if not m then return end
       GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine(m.name or ("Mode " .. i))
       GameTooltip:AddLine("Talents: " .. ((m.spec and m.spec > 0) and ("Spec " .. m.spec) or "any"), 1, 1, 1)
-      GameTooltip:AddLine("ItemRack set: " .. (m.set or "none"), 1, 1, 1)
-      GameTooltip:AddLine("Trinketeer: " .. (m.trink or "none"), 1, 1, 1)
+      if m.split then
+        local so = type(m.solo) == "table" and m.solo or {}
+        GameTooltip:AddLine("Party: " .. (m.set or "none") .. " / " .. (m.trink or "no profile"), 1, 1, 1)
+        GameTooltip:AddLine("Solo: " .. (m.set or "none") .. (so.set and (" + " .. so.set) or "") .. " / " .. (so.trink or m.trink or "no profile"), 0.5, 1, 0.5)
+        GameTooltip:AddLine("Now: " .. (soloActive() and "solo" or "party"), 0.8, 0.8, 0.8)
+      else
+        GameTooltip:AddLine("ItemRack set: " .. (m.set or "none"), 1, 1, 1)
+        GameTooltip:AddLine("Trinketeer: " .. (m.trink or "none"), 1, 1, 1)
+      end
       GameTooltip:AddLine("Click = switch | right-click = options | shift-drag = move", 0.6, 0.6, 0.6)
       GameTooltip:Show() end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     btns[i] = b
   end
+  soloBtn = CreateFrame("Button", nil, bar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  soloBtn:SetHeight(14)
+  if soloBtn.SetBackdrop then
+    soloBtn:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+  end
+  soloBtn.t = soloBtn:CreateFontString(nil, "OVERLAY"); soloBtn.t:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE"); soloBtn.t:SetPoint("CENTER")
+  soloBtn:SetScript("OnClick", function() GearModes_ToggleSolo() end)
+  soloBtn:RegisterForDrag("LeftButton")
+  soloBtn:SetScript("OnDragStart", function() if not DB.locked and IsShiftKeyDown() then bar:StartMoving() end end)
+  soloBtn:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
+  soloBtn:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine("SOLO")
+    GameTooltip:AddLine("On: modes with a solo/party split use their Solo gear while you're not in a group.", 1, 1, 1, true)
+    GameTooltip:AddLine("Joining a group switches to Party gear by itself, leaving switches back.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
+  soloBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   specBar = CreateFrame("Button", nil, bar, BackdropTemplateMixin and "BackdropTemplate" or nil)
   specBar:SetHeight(14)
   if specBar.SetBackdrop then
@@ -281,7 +325,7 @@ show = function()
     if m then
       b:ClearAllPoints(); b:SetPoint("TOPLEFT", (i - 1) * (W + G), 0); b:Show()
       b.icon:SetTexture(iconOf(m)); b.lbl:SetText(m.name or ("Mode " .. i))
-      local w = setWorn(m.set)
+      local w = setWorn(cfg(m).sets)
       if w == nil then w = (DB.active == i) end -- no set: lit = last picked
       if w and (not worn or DB.active == i) then worn = i end -- several sets worn: the picked one wins
     else b:Hide() end
@@ -299,6 +343,17 @@ show = function()
   specBar.want = want
   specBar:ClearAllPoints(); specBar:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -36 - 18); specBar:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -36 - 18)
   if want then specBar.t:SetText("Talents: click for Spec " .. want); specBar:Show() else specBar:Hide() end
+  -- SOLO toggle on top (only when a mode has a split)
+  if hasSplit() then
+    soloBtn:ClearAllPoints(); soloBtn:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4); soloBtn:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 4)
+    local on, act = DB.soloOn, soloActive()
+    soloBtn.t:SetText(on and not act and "SOLO (group)" or "SOLO")
+    if soloBtn.SetBackdropColor then
+      if act then soloBtn:SetBackdropColor(0.15, 0.55, 0.15, 0.95) elseif on then soloBtn:SetBackdropColor(0.5, 0.4, 0.1, 0.9) else soloBtn:SetBackdropColor(0.15, 0.15, 0.15, 0.8) end
+    end
+    soloBtn.t:SetTextColor(on and 1 or 0.55, on and 1 or 0.55, on and 1 or 0.55)
+    soloBtn:Show()
+  else soloBtn:Hide() end
   checkWarn(worn)
 end
 
@@ -398,35 +453,47 @@ end
 
 local function buildOptions()
   opt = CreateFrame("Frame", "GearModesOptions", UIParent, "BasicFrameTemplateWithInset")
-  opt:SetSize(800, 90 + MAXM * 44); opt:SetPoint("CENTER"); opt:SetMovable(true); opt:EnableMouse(true)
+  opt:SetSize(770, 90 + MAXM * 44); opt:SetPoint("CENTER"); opt:SetMovable(true); opt:EnableMouse(true)
   opt:RegisterForDrag("LeftButton"); opt:SetScript("OnDragStart", opt.StartMoving); opt:SetScript("OnDragStop", opt.StopMovingOrSizing)
   opt:SetFrameStrata("DIALOG"); opt:SetToplevel(true)
   tinsert(UISpecialFrames, "GearModesOptions")
   opt.title = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); opt.title:SetPoint("TOP", 0, -5); opt.title:SetText("GearModes")
-  local hdr = { { "Icon", 16 }, { "Name", 66 }, { "Talents", 182 }, { "ItemRack set", 256 }, { "Trinketeer profile", 390 }, { "Key", 524 }, { "Form", 610 }, { "Group", 690 } }
+  local hdr = { { "Icon", 56 }, { "Name", 106 }, { "Talents", 222 }, { "ItemRack set", 296 }, { "Trinketeer profile", 430 }, { "Key", 564 }, { "Form", 650 } }
   for _, h in ipairs(hdr) do
     local f = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); f:SetPoint("TOPLEFT", h[2], -32); f:SetText(h[1])
   end
+  local sh = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); sh:SetPoint("TOPLEFT", 8, -24); sh:SetWidth(46)
+  sh:SetJustifyH("CENTER"); sh:SetText("Solo/\nparty split")
   opt.rows = {}
   local function mkBtn(parent, w, x)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"); b:SetSize(w, 22); b:SetPoint("LEFT", x, 0)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); return b
   end
   for i = 1, MAXM do
-    local r = CreateFrame("Frame", nil, opt); r:SetSize(780, 40); r:SetPoint("TOPLEFT", 10, -46 - (i - 1) * 44)
-    r.icon = CreateFrame("Button", nil, r); r.icon:SetSize(34, 34); r.icon:SetPoint("LEFT", 4, 0)
+    local r = CreateFrame("Frame", nil, opt); r:SetSize(750, 40); r:SetPoint("TOPLEFT", 10, -46 - (i - 1) * 44)
+    r.split = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate"); r.split:SetSize(26, 26); r.split:SetPoint("LEFT", 8, 0)
+    r.split:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:AddLine("Solo/party split")
+      GameTooltip:AddLine("Adds a Solo row: its set goes on TOP of the Party set while SOLO is on and you're not grouped.", 1, 1, 1, true)
+      GameTooltip:AddLine("The Solo set only needs the slots that differ - the rest come from the Party set.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
+    r.split:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.icon = CreateFrame("Button", nil, r); r.icon:SetSize(34, 34); r.icon:SetPoint("LEFT", 44, 0)
     r.icon.t = r.icon:CreateTexture(nil, "ARTWORK"); r.icon.t:SetAllPoints()
     r.icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r.icon:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
       GameTooltip:AddLine("Click: pick an icon"); GameTooltip:AddLine("Shift-click: type an icon name (e.g. Ability_Racial_BearForm)", 1, 1, 1)
       GameTooltip:Show() end)
     r.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r.name = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.name:SetSize(110, 22); r.name:SetPoint("LEFT", 56, 0); r.name:SetAutoFocus(false)
+    r.name = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.name:SetSize(110, 22); r.name:SetPoint("LEFT", 96, 0); r.name:SetAutoFocus(false)
     r.name:SetMaxLetters(14)
-    r.spec = mkBtn(r, 70, 172); r.set = mkBtn(r, 130, 246); r.trink = mkBtn(r, 130, 380); r.key = mkBtn(r, 82, 514)
-    r.form = mkBtn(r, 70, 600); r.group = mkBtn(r, 70, 680)
-    r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton"); r.del:SetSize(26, 26); r.del:SetPoint("LEFT", 752, 0)
-    r.iconBox = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.iconBox:SetSize(200, 22); r.iconBox:SetPoint("LEFT", 56, 0)
+    r.spec = mkBtn(r, 70, 212); r.set = mkBtn(r, 130, 286); r.trink = mkBtn(r, 130, 420); r.key = mkBtn(r, 82, 554)
+    r.form = mkBtn(r, 70, 640)
+    r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton"); r.del:SetSize(26, 26); r.del:SetPoint("LEFT", 716, 0)
+    r.iconBox = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.iconBox:SetSize(200, 22); r.iconBox:SetPoint("LEFT", 96, 0)
+    -- Solo sub-row (shown when split)
+    r.sub = CreateFrame("Frame", nil, opt); r.sub:SetSize(750, 24)
+    r.sub.lbl = r.sub:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); r.sub.lbl:SetPoint("LEFT", 96, 0)
+    r.sub.lbl:SetText("|cff66ff66Solo|r  (on top of Party)")
+    r.sub.set = mkBtn(r.sub, 130, 286); r.sub.trink = mkBtn(r.sub, 130, 420)
     r.iconBox:SetAutoFocus(true); r.iconBox:Hide()
     opt.rows[i] = r
   end
@@ -455,6 +522,7 @@ end
 local function refreshOptions()
   if not opt or not opt:IsShown() then return end
   local sets, profs = rackSets(), trinkProfiles()
+  local yy = -46
   for i = 1, MAXM do
     local r, m = opt.rows[i], DB.modes[i]
     if m then
@@ -489,14 +557,14 @@ local function refreshOptions()
         }, function(v) m.spec = v; refreshOptions(); show() end)
       end)
 
-      r.set:SetText(m.set or (#sets > 0 and "none" or "no ItemRack sets")); r.set:SetEnabled(#sets > 0)
+      r.set:SetText((m.split and "Party: " or "") .. (m.set or (#sets > 0 and "none" or "no ItemRack sets"))); r.set:SetEnabled(#sets > 0)
       r.set:SetScript("OnClick", function(s)
         local list = { { text = "none", value = false, current = m.set == nil } }
         for _, n in ipairs(sets) do list[#list + 1] = { text = n, icon = tex(setIcon(n)), value = n, current = m.set == n } end
         openPicker(s, "ItemRack set", list, function(v) m.set = v or nil; refreshOptions(); show() end)
       end)
 
-      r.trink:SetText(m.trink or (#profs > 0 and "none" or "no Trinketeer")); r.trink:SetEnabled(#profs > 0)
+      r.trink:SetText((m.split and "Party: " or "") .. (m.trink or (#profs > 0 and "none" or "no Trinketeer"))); r.trink:SetEnabled(#profs > 0)
       r.trink:SetScript("OnClick", function(s)
         local list = { { text = "none", value = false, current = m.trink == nil } }
         for _, n in ipairs(profs) do list[#list + 1] = { text = n, icon = "Interface\\Icons\\INV_Jewelry_Talisman_07", value = n, current = m.trink == n } end
@@ -521,18 +589,25 @@ local function refreshOptions()
         openPicker(s, "Form (keybind shifts into it)", list, function(v) m.form = v or nil; refreshOptions(); if GearModes_DruidRefresh then GearModes_DruidRefresh() end end)
       end)
 
-      local GN = { solo = "Solo", party = "Party" }
-      r.group:SetText(GN[m.group] or "All")
-      r.group:SetScript("OnClick", function(s)
-        openPicker(s, "Use this mode when", {
-          { text = "All", value = false, current = m.group == nil, tip = "Solo and in groups" },
-          { text = "Solo", value = "solo", current = m.group == "solo", tip = "Going solo switches to this mode (from the mode with the same Talents + Form); joining a group switches away" },
-          { text = "Party", value = "party", current = m.group == "party", tip = "Joining a group switches to this mode from its Solo partner" },
-        }, function(v) m.group = v or nil; refreshOptions() end)
-      end)
-      r.group:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine("Solo / Party / All", 1, 1, 1)
-        GameTooltip:AddLine("A Solo mode swaps in by itself when you go solo and out when you join a group - paired with the mode that has the same Talents + Form.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
-      r.group:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      r.split:SetChecked(m.split and true or false)
+      r.split:SetScript("OnClick", function(c) m.split = c:GetChecked() and true or nil; if m.split and not m.solo then m.solo = {} end; refreshOptions(); show() end)
+      r:ClearAllPoints(); r:SetPoint("TOPLEFT", 10, yy); yy = yy - 44
+      if m.split then
+        local so = m.solo or {}; m.solo = so
+        r.sub:ClearAllPoints(); r.sub:SetPoint("TOPLEFT", 10, yy + 8); yy = yy - 26; r.sub:Show()
+        r.sub.set:SetText("Solo: " .. (so.set or "none")); r.sub.set:SetEnabled(#sets > 0)
+        r.sub.set:SetScript("OnClick", function(s)
+          local list = { { text = "none", value = false, current = so.set == nil, tip = "Solo uses the Party set as is" } }
+          for _, n in ipairs(sets) do list[#list + 1] = { text = n, icon = tex(setIcon(n)), value = n, current = so.set == n } end
+          openPicker(s, "Solo set (goes on top of the Party set)", list, function(v) so.set = v or nil; refreshOptions(); show() end)
+        end)
+        r.sub.trink:SetText("Solo: " .. (so.trink or "same")); r.sub.trink:SetEnabled(#profs > 0)
+        r.sub.trink:SetScript("OnClick", function(s)
+          local list = { { text = "same as Party", value = false, current = so.trink == nil } }
+          for _, n in ipairs(profs) do list[#list + 1] = { text = n, icon = "Interface\\Icons\\INV_Jewelry_Talisman_07", value = n, current = so.trink == n } end
+          openPicker(s, "Solo Trinketeer profile", list, function(v) so.trink = v or nil; refreshOptions() end)
+        end)
+      else r.sub:Hide() end
 
       -- X deletes the mode at once; /gm undo brings the last deleted mode back
       local nt = r.del.GetNormalTexture and r.del:GetNormalTexture(); if nt then nt:SetVertexColor(1, 1, 1) end; r.del.armed = nil
@@ -545,8 +620,9 @@ local function refreshOptions()
       r.del:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:AddLine("Delete this mode", 1, 1, 1)
         GameTooltip:AddLine("/gm undo restores it.", 0.8, 0.8, 0.8); GameTooltip:Show() end)
       r.del:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    else r:Hide() end
+    else r:Hide(); r.sub:Hide() end
   end
+  opt:SetHeight(-yy + 54)
   opt.add:SetEnabled(#DB.modes < MAXM)
   opt.add:SetScript("OnClick", function()
     local n = #DB.modes + 1
@@ -588,7 +664,12 @@ ev:SetScript("OnEvent", function(_, e, arg)
           if type(m.set) ~= "string" then m.set = nil end
           if type(m.trink) ~= "string" then m.trink = nil end
           if m.form ~= "Caster" and m.form ~= "Cat" and m.form ~= "Bear" then m.form = nil end
-          if m.group ~= "solo" and m.group ~= "party" then m.group = nil end
+          m.group = nil
+          m.split = m.split and true or nil
+          if type(m.solo) ~= "table" then m.solo = nil else
+            if type(m.solo.set) ~= "string" then m.solo.set = nil end
+            if type(m.solo.trink) ~= "string" then m.solo.trink = nil end
+          end
           clean[#clean + 1] = m
         end
       end
@@ -603,9 +684,7 @@ ev:SetScript("OnEvent", function(_, e, arg)
     return
   end
   C_Timer.After(0.3, show)
-  if e == "GROUP_ROSTER_UPDATE" then C_Timer.After(0.5, function() groupCheck() end)
-  elseif e == "PLAYER_ENTERING_WORLD" then C_Timer.After(2, function() groupCheck(wasGrouped == nil) end)
-  elseif e == "PLAYER_REGEN_ENABLED" and groupPend then groupCheck() end
+  if e == "GROUP_ROSTER_UPDATE" or e == "PLAYER_ENTERING_WORLD" then C_Timer.After(0.5, groupCheck) end
   if e == "PLAYER_ENTERING_WORLD" and #DB.modes == 0 and not DB.hinted then
     DB.hinted = true; say("type /gm to set up your modes")
   end
@@ -613,6 +692,7 @@ end)
 
 BINDING_HEADER_GEARMODES = "GearModes"
 for i = 1, MAXM do _G["BINDING_NAME_GEARMODES_" .. i] = "Mode " .. i end
+BINDING_NAME_GEARMODES_SOLO = "Toggle SOLO (solo/party split)"
 bindNames = function() for i = 1, MAXM do local m = DB and DB.modes[i]; _G["BINDING_NAME_GEARMODES_" .. i] = "Mode " .. i .. ((m and m.name) and (": " .. m.name) or "") end end
 
 SLASH_GEARMODES1 = "/gm"; SLASH_GEARMODES2 = "/gearmodes"
@@ -621,6 +701,7 @@ SlashCmdList.GEARMODES = function(msg)
   msg = strtrim((msg or ""):lower())
   local n = tonumber(msg)
   if n then activate(n)
+  elseif msg == "solo" then GearModes_ToggleSolo()
   elseif msg == "lock" then DB.locked = not DB.locked; say(DB.locked and "bar locked" or "bar unlocked (shift-drag to move)")
   elseif msg == "reset" then DB.pos = nil; place()
   elseif msg == "undo" then
@@ -702,9 +783,14 @@ if select(2, UnitClass("player")) == "DRUID" then
     local f, pick = curForm(), nil
     local a = DB.active and DB.modes[DB.active]
     if a and a.form == f then pick = a else for _, m in ipairs(DB.modes) do if m.form == f then pick = m; break end end end
-    local S = pick and rackSet(pick.set)
-    if not (S and type(S.equip) == "table") then return end
-    local mh, oh, idol = itemId(S.equip[16]), itemId(S.equip[17]), itemId(S.equip[18])
+    if not pick then return end
+    local E, found = {}, false
+    for _, n in ipairs(cfg(pick).sets) do
+      local S = rackSet(n)
+      if S and type(S.equip) == "table" then found = true; for sl = 16, 18 do if S.equip[sl] ~= nil then E[sl] = S.equip[sl] end end end
+    end
+    if not found then return end
+    local mh, oh, idol = itemId(E[16]), itemId(E[17]), itemId(E[18])
     if owned(mh) and GetInventoryItemID("player", 16) ~= mh then equip(mh, 16) end
     if owned(idol) and GetInventoryItemID("player", 18) ~= idol then equip(idol, 18) end
     if owned(oh) and GetInventoryItemID("player", 17) ~= oh then C_Timer.After(0.35, function() equip(oh, 17) end) end
