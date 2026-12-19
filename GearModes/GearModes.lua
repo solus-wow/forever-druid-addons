@@ -25,7 +25,7 @@ local ICONS = {
   "Ability_Rogue_Eviscerate", "Ability_Hunter_RunningShot", "Spell_Shadow_ShadowBolt", "INV_Shield_06",
   "INV_Sword_27", "INV_Staff_13", "INV_Misc_Herb_19", "INV_Pick_02", "INV_Misc_Fish_02", "Ability_Mount_RidingHorse",
   "INV_Misc_Bag_10", "INV_Misc_QuestionMark",
-  "INV_Misc_Coin_01", "INV_Misc_Coin_02", "INV_Misc_Coin_03", "INV_Misc_Coin_04", "INV_Misc_Coin_05", "INV_Misc_Coin_06", "INV_Misc_Coin_17", -- money
+  "INV_Misc_Coin_02", -- money (farming)
   "Ability_Druid_Maul", "Ability_Druid_Rake", "Ability_Druid_Mangle2", "Spell_Nature_Regeneration", "Spell_Nature_Rejuvenation",
   "Spell_Nature_ResistNature", "Spell_Nature_Tranquility", "Spell_Nature_ForceOfNature", "Spell_Nature_Thorns", "Spell_Arcane_StarFire",
   "Ability_Druid_AquaticForm", "Ability_Warrior_ShieldWall", "Ability_Warrior_Sunder", "Ability_Defend", "INV_Shield_04",
@@ -58,10 +58,32 @@ local function rackSets()
   table.sort(t); return t
 end
 local function setIcon(n) local s = rackSet(n); return s and s.icon end
+-- worn check (own, not ItemRack.IsSetEquipped): trinkets (13/14) are skipped - Trinketeer picks them - and with
+-- Druid tricks on, main hand / off-hand / idol (16-18) too, because they follow your form. Rings may be swapped.
+local function baseID(v)
+  if type(v) == "number" then return v end
+  if type(v) == "string" then return tonumber(v:match("^(-?%d+)")) end
+end
 local function setWorn(n)
-  local IR = _G.ItemRack
-  if not (rackSet(n) and type(IR) == "table" and type(IR.IsSetEquipped) == "function") then return nil end
-  local ok, r = pcall(IR.IsSetEquipped, n); return ok and r and true or false
+  local s = rackSet(n)
+  if not (s and type(s.equip) == "table") then return nil end
+  local skip = { [13] = true, [14] = true }
+  if (DB and DB.druid) or _G.DruidSpecModeDB then skip[16], skip[17], skip[18] = true, true, true end -- form weapon swaps
+  local any = false
+  for slot, v in pairs(s.equip) do
+    if type(slot) == "number" and not skip[slot] then
+      local want = baseID(v)
+      if want then
+        any = true
+        local have = GetInventoryItemID("player", slot) or 0
+        if have ~= want then
+          local other = (slot == 11 and 12) or (slot == 12 and 11)
+          if not (other and want ~= 0 and (GetInventoryItemID("player", other) or 0) == want) then return false end
+        end
+      end
+    end
+  end
+  return any
 end
 local function trinkProfiles()
   local T, t = _G.Trinketeer, {}
@@ -184,7 +206,7 @@ show = function()
       b.icon:SetTexture(iconOf(m)); b.lbl:SetText(m.name or ("Mode " .. i))
       local w = setWorn(m.set)
       if w == nil then w = (DB.active == i) end -- no set: lit = last picked
-      if w and not worn then worn = i end
+      if w and (not worn or DB.active == i) then worn = i end -- several sets worn: the picked one wins
     else b:Hide() end
   end
   for i = 1, n do
