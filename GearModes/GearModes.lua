@@ -443,7 +443,7 @@ end
 
 function GearModes_Options()
   if not DB then return end -- before ADDON_LOADED
-  if not opt then buildOptions() end
+  if not opt then buildOptions(); opt:Hide() end -- new frames start shown: hide so the first /gm opens it
   if opt:IsShown() then opt:Hide() else opt:Show(); refreshOptions() end
 end
 
