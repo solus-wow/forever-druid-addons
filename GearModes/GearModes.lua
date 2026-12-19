@@ -6,6 +6,7 @@
 -- when your talents don't match the picked mode (click it to switch).
 -- SOLO/PARTY SPLIT (checkbox per mode): a Solo set layered on top of the Party set, used while the SOLO toggle on top
 --   of the bar is on and you're not grouped (joining a group switches to Party gear by itself). /gm solo toggles.
+-- MOUSEOVER column: Blizzard Mouseover Cast ON/OFF per mode (druids: per form).
 -- OFF-SPEC WARNING: big red text when the gear you wear is a mode for your other talent spec (toggle in /gm).
 -- Any class. ItemRack and Trinketeer are optional (each part is skipped if the addon isn't there).
 --   /gm         options window (add modes, pick icon / spec / ItemRack set / Trinketeer profile)
@@ -180,6 +181,7 @@ local function activate(i)
     end
   end
   trinkPick(c.trink)
+  if GearModes_Mouseover then GearModes_Mouseover() end
   if combat then
     if DB.druid and GearModes_DruidRefresh then GearModes_DruidRefresh() else weaponsNow(c.sets) end -- weapons follow form / the mode
   end
@@ -188,6 +190,44 @@ local function activate(i)
   if show then show() end
 end
 function GearModes_Activate(i) if DB and bar then activate(tonumber(i)) end end
+
+-- ---------- Mouseover Cast (folded in from MouseoverSpec) ----------
+-- Per-mode checkbox: CVar enableMouseoverCast follows the mode you're in. With the Druid box ticked, your FORM
+-- decides (the mode whose Form matches, picked mode first) - same rule as the form weapons. If no mode is ticked
+-- GearModes leaves the setting alone. Retries after combat if the game blocks it.
+local MO_CVAR = "enableMouseoverCast"
+function GearModes_ManagesMouseover()
+  if not DB then return false end
+  for _, m in ipairs(DB.modes) do if m.mo then return true end end
+  return false
+end
+local function formName()
+  local id = GetShapeshiftFormID and GetShapeshiftFormID()
+  if id == 1 then return "Cat" elseif id == 5 or id == 8 then return "Bear" end
+  return "Caster"
+end
+local moPending
+function GearModes_Mouseover()
+  if not GearModes_ManagesMouseover() then return end
+  local okc, cur = pcall(GetCVar, MO_CVAR); if not okc or cur == nil then return end -- client without the setting
+  local m = DB.active and DB.modes[DB.active]
+  if DB.druid and select(2, UnitClass("player")) == "DRUID" then
+    local f = formName()
+    if not (m and m.form == f) then for _, mm in ipairs(DB.modes) do if mm.form == f then m = mm; break end end end
+  end
+  local val = (m and m.mo) and "1" or "0"
+  if cur == val then moPending = nil; return end
+  local ok = pcall(SetCVar, MO_CVAR, val)
+  moPending = not (ok and GetCVar(MO_CVAR) == val) or nil
+end
+do
+  local mf = CreateFrame("Frame")
+  for _, e in ipairs({ "PLAYER_LOGIN", "UPDATE_SHAPESHIFT_FORM", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do mf:RegisterEvent(e) end
+  mf:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_REGEN_ENABLED" and not moPending then return end
+    GearModes_Mouseover()
+  end)
+end
 
 -- ---------- SOLO toggle ----------
 local wasGrouped
@@ -476,13 +516,15 @@ local function buildOptions()
   opt:SetFrameStrata("DIALOG"); opt:SetToplevel(true)
   tinsert(UISpecialFrames, "GearModesOptions")
   opt.title = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); opt.title:SetPoint("TOP", 0, -5); opt.title:SetText("GearModes")
-  local hdr = { { "Icon", 56 }, { "Name", 106 }, { "Talents", 222 }, { "ItemRack set", 296 }, { "Trinketeer profile", 430 }, { "Key", 564 }, { "Form", 650 } }
+  local hdr = { { "Icon", 56 }, { "Name", 106 }, { "Talents", 222 }, { "ItemRack set", 296 }, { "Trinketeer profile", 430 }, { "Key", 564 }, { "Form", 690 } }
   for _, h in ipairs(hdr) do
     local f = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); f:SetPoint("TOPLEFT", h[2], -32); f:SetText(h[1])
     if h[1] == "Form" then opt.formHdr = f end
   end
   local sh = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); sh:SetPoint("TOPLEFT", 8, -24); sh:SetWidth(46)
   sh:SetJustifyH("CENTER"); sh:SetText("Solo/\nparty split")
+  local mh = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); mh:SetPoint("TOPLEFT", 642, -24); mh:SetWidth(46)
+  mh:SetJustifyH("CENTER"); mh:SetText("Mouse-\nover")
   opt.rows = {}
   local function mkBtn(parent, w, x)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"); b:SetSize(w, 22); b:SetPoint("LEFT", x, 0)
@@ -505,7 +547,12 @@ local function buildOptions()
     r.name = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.name:SetSize(110, 22); r.name:SetPoint("LEFT", 96, 0); r.name:SetAutoFocus(false)
     r.name:SetMaxLetters(14)
     r.spec = mkBtn(r, 70, 212); r.set = mkBtn(r, 130, 286); r.trink = mkBtn(r, 130, 420); r.key = mkBtn(r, 82, 554)
-    r.form = mkBtn(r, 70, 640)
+    r.form = mkBtn(r, 70, 680)
+    r.mo = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate"); r.mo:SetSize(26, 26); r.mo:SetPoint("LEFT", 642, 0)
+    r.mo:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine("Mouseover Cast")
+      GameTooltip:AddLine("Ticked: Blizzard's Mouseover Cast is ON while this mode is on (healing mouseover, bear taunts...). Unticked: OFF.", 1, 1, 1, true)
+      GameTooltip:AddLine("With the Druid box, your form decides (the mode with that Form). Untick every mode to leave the setting alone.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
+    r.mo:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton"); r.del:SetSize(26, 26); r.del:SetPoint("LEFT", 716, 0)
     r.iconBox = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.iconBox:SetSize(200, 22); r.iconBox:SetPoint("LEFT", 96, 0)
     -- Solo sub-row (shown when split)
@@ -543,7 +590,7 @@ local function refreshOptions()
   local sets, profs = rackSets(), trinkProfiles()
   local yy = -46
   local df = (DB.druid and select(2, UnitClass("player")) == "DRUID") and true or false
-  opt:SetWidth(df and 770 or 696); opt.formHdr:SetShown(df) -- Form column only with the Druid box ticked
+  opt:SetWidth(df and 810 or 736); opt.formHdr:SetShown(df) -- Form column only with the Druid box ticked
   for i = 1, MAXM do
     local r, m = opt.rows[i], DB.modes[i]
     if m then
@@ -602,7 +649,9 @@ local function refreshOptions()
 
       local FORMS = { "Caster", "Cat", "Bear" }
       r.form:SetShown(df)
-      r.del:ClearAllPoints(); r.del:SetPoint("LEFT", df and 716 or 642, 0)
+      r.del:ClearAllPoints(); r.del:SetPoint("LEFT", df and 756 or 682, 0)
+      r.mo:SetChecked(m.mo and true or false)
+      r.mo:SetScript("OnClick", function(c) m.mo = c:GetChecked() and true or nil; if GearModes_Mouseover then GearModes_Mouseover() end end)
       r.form:SetText(m.form or "none")
       r.form:SetScript("OnClick", function(s)
         local FI = { Caster = "Spell_Nature_HealingTouch", Cat = "Ability_Druid_CatForm", Bear = "Ability_Racial_BearForm" }
@@ -695,6 +744,7 @@ ev:SetScript("OnEvent", function(_, e, arg)
           if type(m.trink) ~= "string" then m.trink = nil end
           if m.form ~= "Caster" and m.form ~= "Cat" and m.form ~= "Bear" then m.form = nil end
           m.group = nil
+          m.mo = m.mo and true or nil
           m.split = m.split and true or nil
           if type(m.solo) ~= "table" then m.solo = nil else
             if type(m.solo.set) ~= "string" then m.solo.set = nil end

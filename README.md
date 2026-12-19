@@ -43,7 +43,7 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 ## Install (2 minutes)
 
 1. **Download** the [zip](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip) and **unzip** it.
-2. Copy the addon folders you want (`GearModes`, `ManaDock`, `MouseoverSpec`, `HoTTarget`, `InnervateFollow`, `CastSwap`) into your addons folder:
+2. Copy the addon folders you want (`GearModes`, `ManaDock`, `HoTTarget`, `InnervateFollow`, `CastSwap`) into your addons folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
    - **Mac:** `Applications/World of Warcraft/_forever_/Interface/AddOns`
 3. **Restart WoW** (or `/reload`). Tick them in the AddOns list on the character screen.
@@ -82,10 +82,6 @@ Works out of the box in a group. **Shift-drag** the bar to move it.
 | `/md clear <n>` / `/md defaults` | empty a slot / default slots |
 | `/md always` | also show when solo |
 | `/md shout on\|off` | Innervate / OOM party messages |
-
-## MouseoverSpec
-
-Nothing to set up. `/mos` shows status, `/mos bear off` (or `resto`/`feral`) changes a rule.
 
 ## HoTTarget: setup
 

@@ -1,5 +1,0 @@
-## Interface: 16001, 11509
-## Title: MouseoverSpec
-## Notes: Druid: Mouseover Cast ON in Resto and Bear form, OFF in Cat form. /mos
-## SavedVariablesPerCharacter: MouseoverSpecDB
-MouseoverSpec.lua
