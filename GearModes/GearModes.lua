@@ -152,7 +152,7 @@ local function activate(i)
   local combat = InCombatLockdown() or UnitAffectingCombat("player")
   -- never switch talents on a mode click - the red bar under the buttons lights up instead
   local cs = curSpec()
-  local specNote = (m.spec and m.spec > 0 and cs and cs ~= m.spec) and (" - talents are Spec " .. cs .. ", click the red bar for Spec " .. m.spec) or ""
+  local specNote = (m.spec and m.spec > 0 and cs and cs ~= m.spec) and (" - switch spec") or ""
   local IR = _G.ItemRack
   local c = cfg(m)
   if layerTimer then layerTimer:Cancel(); layerTimer = nil end
@@ -304,8 +304,7 @@ local function checkWarn(worn)
   local fix
   for i, mm in ipairs(DB.modes) do if mm.spec == cs then fix = i; break end end
   warnF.fix = fix
-  warnF.s:SetText("Talents: Spec " .. cs .. "  |  wearing: " .. (m.name or "?") ..
-    (fix and ("  |  click for " .. (DB.modes[fix].name or ("Mode " .. fix))) or ""))
+  warnF.s:SetText(fix and ("click for " .. (DB.modes[fix].name or ("Mode " .. fix)) .. " gear") or "")
   warnF:ClearAllPoints()
   local p = DB.warnPos
   if p then warnF:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else warnF:SetPoint("CENTER", 0, 180) end
@@ -342,7 +341,7 @@ show = function()
   local want = m and m.spec and m.spec > 0 and cs and cs ~= m.spec and m.spec or nil
   specBar.want = want
   specBar:ClearAllPoints(); specBar:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -36 - 18); specBar:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -36 - 18)
-  if want then specBar.t:SetText("Talents: click for Spec " .. want); specBar:Show() else specBar:Hide() end
+  if want then specBar.t:SetText("Switch spec"); specBar:Show() else specBar:Hide() end
   -- SOLO toggle on top (only when a mode has a split)
   if hasSplit() then
     soloBtn:ClearAllPoints(); soloBtn:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4); soloBtn:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 4)
