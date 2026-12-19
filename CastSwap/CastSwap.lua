@@ -154,7 +154,9 @@ ev:SetScript("OnEvent", function(_, e, a1, _, spellID)
   -- finished? (instant casts: SUCCEEDED only; cast-time: STOP; channels: CHANNEL_STOP)
   C_Timer.After(0.2, function()
     if not activeSpell then return end
-    if (e == "UNIT_SPELLCAST_SUCCEEDED" or e == "UNIT_SPELLCAST_STOP") and busyCasting() then return end -- channel started
+    -- still casting / channeling / aiming = not finished: a channel just started (SUCCEEDED), or a FAILED from a
+    -- second press while the first cast is still going ("another action is in progress") - Dec 19 Starfire bug
+    if busyCasting() then return end
     activeSpell = nil; putBack()
   end)
 end)
