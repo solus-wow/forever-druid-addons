@@ -22,7 +22,7 @@ Keep one NPC alive with HoTs: made for **Ala'ro**.
 ### 💧 Innervate Follow (Restoration / any Druid)
 Look after your healing partner's mana.
 - Their **mana bar** plus a one-click **Innervate** button (works in combat)
-- When they drop under 20% and Innervate is ready, a big **"Innervate <Name>"** call-out flashes mid-screen (`/if alert` toggles it)
+- When they drop under 10% and Innervate is ready, a big **"Innervate <Name>"** call-out flashes mid-screen (`/if alert` toggles it)
 - Pop-out list of every mana user in the group: click a name to switch
 
 ### 🌀 Cast Swap (any class)
@@ -113,7 +113,7 @@ Only HoTs cast **through the macros** are tracked. Default durations: Rejuv 15s 
 | Command | Does |
 |---|---|
 | `/if set [Name]` | pick your partner (your target if no name) |
-| `/if pct 20` | change the "low mana" % |
+| `/if pct 10` | change the "low mana" % (default 10) |
 | `/if test` | flash it for 5s; **shift-drag** to move |
 | `/if on` / `/if off` / `/if reset` | on / off / reset position |
 

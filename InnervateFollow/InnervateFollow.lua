@@ -1,5 +1,5 @@
 -- Innervate Follow: [partner mana bar][Innervate button] - the button glows + pulses while the
--- partner's mana is under 20% and Innervate is ready; click = Innervate them (works in combat).
+-- partner's mana is under 10% and Innervate is ready; click = Innervate them (works in combat).
 -- Pop-out panel (arrow button, minimizable, remembered): every mana user in your group, class coloured, by group -
 -- click a name to follow them (out of combat).
 -- Other players' mana is SECRET in combat on this client: values go straight into the bar, and the glow uses
@@ -160,7 +160,7 @@ local function makeCurve()
     local c = C_CurveUtil.CreateCurve()
     if Enum and Enum.LuaCurveType and c.SetType then c:SetType(Enum.LuaCurveType.Step) end
     c:AddPoint(0, 1)                                   -- under the threshold: fully visible
-    c:AddPoint((tonumber(DB().pct) or 20) / 100, 0)    -- at/above: invisible
+    c:AddPoint((tonumber(DB().pct) or 10) / 100, 0)    -- at/above: invisible
     return c
   end)
   curve = ok and c or nil
@@ -226,7 +226,7 @@ local function tick()
     local ok, v = pcall(UnitPowerPercent, unit, MANA, false, curve); if ok then a, have = v, true end
   end
   if not have and okN and okM and not secret(now) and not secret(max) and type(max) == "number" and max > 0 then
-    a, have = (now / max < (tonumber(DB().pct) or 20) / 100) and 1 or 0, true
+    a, have = (now / max < (tonumber(DB().pct) or 10) / 100) and 1 or 0, true
   end
   if have then pcall(glowHolder.SetAlpha, glowHolder, a); pcall(bar.low.SetAlpha, bar.low, a); pcall(alert.SetAlpha, alert, a) end
   local c = onCD()
@@ -285,7 +285,7 @@ SlashCmdList.INNERVATEFOLLOW = function(msg)
     local n = rest ~= "" and rest or (UnitIsPlayer("target") and GetUnitName("target", true))
     if not n or secret(n) then say("target your partner first, or /if set Name.") return end
     DB().partner = n; findUnit()
-    say("partner = " .. n .. (unit and "" or " (not in your group right now)") .. ". Icon shows when their mana < " .. (DB().pct or 20) .. "%.")
+    say("partner = " .. n .. (unit and "" or " (not in your group right now)") .. ". Icon shows when their mana < " .. (DB().pct or 10) .. "%.")
   elseif cmd == "pct" then
     local n = tonumber(rest); if not n then say("/if pct 20") return end
     DB().pct = math.max(1, math.min(99, n)); makeCurve(); say("threshold " .. DB().pct .. "%.")
@@ -296,6 +296,6 @@ SlashCmdList.INNERVATEFOLLOW = function(msg)
   elseif cmd == "reset" then DB().pos = nil; anchor:ClearAllPoints(); anchor:SetPoint("CENTER", 0, -120); say("position reset.")
   else
     say(string.format("partner %s%s, threshold %d%%, %s.  /if set | pct N | test | alert | on | off | reset",
-      tostring(DB().partner or "none"), (DB().partner and not unit) and " (not in group)" or "", tonumber(DB().pct) or 20, DB().off and "OFF" or "ON"))
+      tostring(DB().partner or "none"), (DB().partner and not unit) and " (not in group)" or "", tonumber(DB().pct) or 10, DB().off and "OFF" or "ON"))
   end
 end
