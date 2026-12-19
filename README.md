@@ -22,7 +22,7 @@ Keep one NPC alive with HoTs: made for **Ala'ro**.
 ### 💧 Innervate Follow (Restoration / any Druid)
 Look after your healing partner's mana.
 - Their **mana bar** plus a one-click **Innervate** button (works in combat)
-- The button **glows** when they drop under 20% and Innervate is ready
+- When they drop under 20% and Innervate is ready, a big **"Innervate <Name>"** call-out flashes mid-screen (`/if alert` toggles it)
 - Pop-out list of every mana user in the group: click a name to switch
 
 ### 🌀 Cast Swap (any class)

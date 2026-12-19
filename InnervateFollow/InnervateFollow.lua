@@ -61,7 +61,29 @@ glow:SetBlendMode("ADD"); glow:SetSize(64, 64); glow:SetPoint("CENTER"); glow:Se
 local pulse = glow:CreateAnimationGroup(); pulse:SetLooping("BOUNCE")
 local al = pulse:CreateAnimation("Alpha"); al:SetFromAlpha(1); al:SetToAlpha(0.25); al:SetDuration(0.5); pulse:Play()
 glowHolder:SetAlpha(0)
-b.name = nameFS   -- (kept for findUnit)
+b.name = nameFS
+
+-- big mid-screen call-out (Dec 19): Innervate icon + "Innervate <Name>", pulsing, same low-mana rule as the glow.
+-- Display only (click the bar button to cast). Shift-drag it during /if test to move it.
+local alert = CreateFrame("Frame", "InnervateFollowAlert", UIParent)
+alert:SetSize(260, 64); alert:SetFrameStrata("HIGH"); alert:SetMovable(true); alert:SetClampedToScreen(true)
+alert:RegisterForDrag("LeftButton")
+alert:SetScript("OnDragStart", function(s) if IsShiftKeyDown() then s:StartMoving() end end)
+alert:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local a1, _, a2, x, y = s:GetPoint(); DB().alertPos = { a1, a2, x, y } end)
+local aIcon = alert:CreateTexture(nil, "ARTWORK"); aIcon:SetSize(56, 56); aIcon:SetPoint("LEFT")
+aIcon:SetTexture("Interface\\Icons\\Spell_Nature_Lightning"); aIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+local aText = alert:CreateFontString(nil, "OVERLAY"); aText:SetFont(STANDARD_TEXT_FONT, 22, "THICKOUTLINE")
+aText:SetPoint("LEFT", aIcon, "RIGHT", 10, 0); aText:SetTextColor(0.45, 0.85, 1)
+local aPulse = alert:CreateAnimationGroup(); aPulse:SetLooping("BOUNCE")
+local ap = aPulse:CreateAnimation("Alpha"); ap:SetFromAlpha(1); ap:SetToAlpha(0.4); ap:SetDuration(0.5)
+alert:SetAlpha(0); alert:EnableMouse(false)
+local function placeAlert()
+  alert:ClearAllPoints()
+  local p = DB().alertPos
+  if type(p) == "table" and type(p[1]) == "string" and pcall(alert.SetPoint, alert, p[1], UIParent, p[2], tonumber(p[3]) or 0, tonumber(p[4]) or 0) then return end
+  alert:ClearAllPoints(); alert:SetPoint("CENTER", 0, 140)
+end
+local function alertName() local n = DB().partner; return type(n) == "string" and n:match("^[^-]+") or "partner" end   -- (kept for findUnit)
 
 -- ---------------------------------------------------------------- pop-out panel: pick who to follow
 local MANACLASS = { PRIEST = 1, DRUID = 1, SHAMAN = 1, PALADIN = 1, MAGE = 2, WARLOCK = 2, HUNTER = 2 }
@@ -185,8 +207,13 @@ end
 local function tick()
   if DB().off then anchor:SetAlpha(0) return end
   anchor:SetAlpha(1)
-  if GetTime() < testUntil then glowHolder:SetAlpha(1); bar.low:SetAlpha(1); glowHolder:Show() return end
-  if not (unit and UnitExists(unit)) then glowHolder:SetAlpha(0); bar.low:SetAlpha(0) return end
+  if GetTime() < testUntil then
+    glowHolder:SetAlpha(1); bar.low:SetAlpha(1); glowHolder:Show()
+    aText:SetText("Innervate " .. alertName()); alert:SetAlpha(1); alert:Show(); alert:EnableMouse(true); if not aPulse:IsPlaying() then aPulse:Play() end
+    return
+  end
+  alert:EnableMouse(false)
+  if not (unit and UnitExists(unit)) then glowHolder:SetAlpha(0); bar.low:SetAlpha(0); alert:SetAlpha(0) return end
   local okM, max = pcall(UnitPowerMax, unit, MANA)
   local okN, now = pcall(UnitPower, unit, MANA)
   if okM then pcall(bar.SetMinMaxValues, bar, 0, max) end
@@ -201,9 +228,12 @@ local function tick()
   if not have and okN and okM and not secret(now) and not secret(max) and type(max) == "number" and max > 0 then
     a, have = (now / max < (tonumber(DB().pct) or 20) / 100) and 1 or 0, true
   end
-  if have then pcall(glowHolder.SetAlpha, glowHolder, a); pcall(bar.low.SetAlpha, bar.low, a) end
+  if have then pcall(glowHolder.SetAlpha, glowHolder, a); pcall(bar.low.SetAlpha, bar.low, a); pcall(alert.SetAlpha, alert, a) end
   local c = onCD()
-  if c == true then glowHolder:Hide() else glowHolder:Show() end   -- only flash when Innervate is ready
+  if c == true then glowHolder:Hide(); alert:Hide() else glowHolder:Show(); alert:Show() end   -- only flash when Innervate is ready
+  if DB().noAlert then alert:Hide() end
+  aText:SetText("Innervate " .. alertName())
+  if alert:IsShown() and not aPulse:IsPlaying() then aPulse:Play() end
 end
 local function cooldown()
   if C_Spell and C_Spell.GetSpellCooldownDuration and b.cd.SetCooldownFromDurationObject then
@@ -236,7 +266,7 @@ ev:SetScript("OnEvent", function(_, e)
   end
   if e == "PLAYER_LOGIN" then
     placeAnchor()
-    makeCurve(); findUnit(); setPanel(DB().panel); C_Timer.NewTicker(0.2, tick)
+    makeCurve(); findUnit(); setPanel(DB().panel); placeAlert(); C_Timer.NewTicker(0.2, tick)
   elseif e == "SPELL_UPDATE_COOLDOWN" then cooldown()
   else
     if not InCombatLockdown() then
@@ -259,12 +289,13 @@ SlashCmdList.INNERVATEFOLLOW = function(msg)
   elseif cmd == "pct" then
     local n = tonumber(rest); if not n then say("/if pct 20") return end
     DB().pct = math.max(1, math.min(99, n)); makeCurve(); say("threshold " .. DB().pct .. "%.")
-  elseif cmd == "test" then testUntil = GetTime() + 5; if not InCombatLockdown() then anchor:Show() end; say("showing the glow for 5s - shift-drag the bar to move it (out of combat).")
+  elseif cmd == "test" then testUntil = GetTime() + 8; if not InCombatLockdown() then anchor:Show() end; say("showing the glow + call-out for 8s - shift-drag either to move it (out of combat).")
+  elseif cmd == "alert" then DB().noAlert = not DB().noAlert or nil; say("big 'Innervate <name>' call-out " .. (DB().noAlert and "OFF" or "ON") .. ".")
   elseif cmd == "off" then DB().off = true; say("off.")
   elseif cmd == "on" then DB().off = nil; say("on.")
   elseif cmd == "reset" then DB().pos = nil; anchor:ClearAllPoints(); anchor:SetPoint("CENTER", 0, -120); say("position reset.")
   else
-    say(string.format("partner %s%s, threshold %d%%, %s.  /if set | pct N | test | on | off | reset",
+    say(string.format("partner %s%s, threshold %d%%, %s.  /if set | pct N | test | alert | on | off | reset",
       tostring(DB().partner or "none"), (DB().partner and not unit) and " (not in group)" or "", tonumber(DB().pct) or 20, DB().off and "OFF" or "ON"))
   end
 end
