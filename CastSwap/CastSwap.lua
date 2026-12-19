@@ -41,9 +41,12 @@ local function locked()
   if saved then for s in pairs(saved) do if IsInventoryItemLocked(s) then return true end end end
   return false
 end
+local dbg = false
+local function D(m) if dbg then print("|cff66ccffCast Swap|r |cff999999" .. m .. "|r") end end
 local function putBack(try)
   try = try or 1
   if not saved then return end
+  D("putting gear back (try " .. try .. ")")
   if locked() and try < 10 then C_Timer.After(0.3, function() putBack(try + 1) end) return end
   local back = saved; saved = nil
   local combat = inCombat()
@@ -69,6 +72,15 @@ local function watch(t0)
   C_Timer.After(0.5, function() watch(t0) end)
 end
 
+-- Dec 19 (Solomon: staff didn't switch back): independent backstop - once you've been NOT casting / channeling /
+-- targeting for 2 checks in a row (1s apart), whatever is still swapped goes back, even if a stop event was missed
+local idleTicks = 0
+C_Timer.NewTicker(1, function()
+  if not saved then idleTicks = 0; return end
+  if busyCasting() then idleTicks = 0; return end
+  idleTicks = idleTicks + 1
+  if idleTicks >= 2 then D("backstop: not casting any more"); activeSpell = nil; idleTicks = 0; putBack() end
+end)
 function CastSwap_Go(spell)
   if not DB then return end
   if type(spell) == "number" then spell = DB.spells[spell] end -- old index macros
@@ -85,6 +97,9 @@ function CastSwap_Go(spell)
   for slot in pairs(plan) do if saved[slot] == nil then saved[slot] = GetInventoryItemID("player", slot) or 0 end end
   if plan[16] and saved[17] == nil then saved[17] = GetInventoryItemID("player", 17) or 0 end -- a 2H knocks the off-hand off
   activeSpell = type(spell) == "string" and spell or "?"
+  idleTicks = -2 -- give the cast a moment to start
+  local n = 0; for _ in pairs(plan) do n = n + 1 end
+  D("go: " .. activeSpell .. ", swapping " .. n .. " slot(s)" .. (combat and " (combat: weapons only)" or ""))
   for slot, id in pairs(plan) do
     if slot == 17 then C_Timer.After(0.35, function() equip(id, 17) end) else equip(id, slot) end
   end
@@ -134,6 +149,7 @@ ev:SetScript("OnEvent", function(_, e, a1, _, spellID)
   end
   if not activeSpell then return end
   local nm = spellNameOf(spellID)
+  D(e:gsub("UNIT_SPELLCAST_", "") .. " " .. tostring(nm or "?"))
   if nm and activeSpell ~= "?" and nm:lower() ~= activeSpell:lower() then return end -- some other spell
   -- finished? (instant casts: SUCCEEDED only; cast-time: STOP; channels: CHANNEL_STOP)
   C_Timer.After(0.2, function()
@@ -308,7 +324,10 @@ function CastSwap_Options()
 end
 
 SLASH_CASTSWAP1 = "/cswap"; SLASH_CASTSWAP2 = "/castswap"
-SlashCmdList.CASTSWAP = function() CastSwap_Options() end
+SlashCmdList.CASTSWAP = function(m)
+  if (m or ""):lower() == "debug" then dbg = not dbg; say("debug " .. (dbg and "ON - cast once and paste me the grey lines" or "off")) return end
+  CastSwap_Options()
+end
 
 
 -- entry in the addons list by the minimap (registered at load: works after a /reload, no toc caching)
