@@ -252,7 +252,8 @@ local function setupButtons()
       b.icon:SetDesaturated(n == 0); b.count:SetText(n > 0 and n or "0")
       -- trinkets (Mindtap) only show while EQUIPPED (a click on one in bags would equip it)
       local loc = id and select(4, itemInstant(id))
-      if loc == "INVTYPE_TRINKET" and not isEquipped(id) then b:Hide() else b:Show() end
+      -- Dec 19 (Solomon): none in your bags = hidden (no '?' icon); comes back when you get some
+      if n == 0 or (loc == "INVTYPE_TRINKET" and not isEquipped(id)) then b:Hide() else b:Show() end
     elseif s and s.kind == "manatrinket" then
       local id = manaTrinket()
       if id then
