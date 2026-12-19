@@ -43,7 +43,7 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 ## Install (2 minutes)
 
 1. **Download** the [zip](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip) and **unzip** it.
-2. Copy the addon folders you want (`GearModes`, `ManaDock`, `PartyBuffs`, `MouseoverSpec`, `HoTTarget`, `InnervateFollow`, `CastSwap`) into your addons folder:
+2. Copy the addon folders you want (`GearModes`, `ManaDock`, `MouseoverSpec`, `HoTTarget`, `InnervateFollow`, `CastSwap`) into your addons folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
    - **Mac:** `Applications/World of Warcraft/_forever_/Interface/AddOns`
 3. **Restart WoW** (or `/reload`). Tick them in the AddOns list on the character screen.
@@ -53,7 +53,7 @@ Only want one? Copy only that folder. Macros don't need installing: open the `.t
 > **Moving things on screen:** hold **Shift** and **click-drag** any bar, button row or icon to move it. Positions are saved.
 > - **GearModes:** the bar must be unlocked first (`/gm lock` toggles)
 > - **HoTTarget / Innervate Follow:** type `/hott test` or `/if test` first so the icons show, then shift-drag them
-> - **ManaDock / PartyBuffs:** shift-drag the bar or sidebar any time (`/md reset` puts ManaDock back under your group frames)
+> - **ManaDock:** shift-drag the bar any time (`/md reset` puts ManaDock back under your group frames)
 
 ---
 
@@ -82,11 +82,6 @@ Works out of the box in a group. **Shift-drag** the bar to move it.
 | `/md clear <n>` / `/md defaults` | empty a slot / default slots |
 | `/md always` | also show when solo |
 | `/md shout on\|off` | Innervate / OOM party messages |
-
-## PartyBuffs: setup
-
-Join a party: the sidebar shows next to your party frames. Light the buff icon next to a name to get reminders for them.
-`/pb` hides/shows it, `/pb col <buff>` adds a buff column, `/pb move` moves the reminder icons, `/pb test` previews.
 
 ## MouseoverSpec
 
