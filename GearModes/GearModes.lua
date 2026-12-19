@@ -179,7 +179,7 @@ local function fillGear(sets, tries)
   local f = (C_Item and C_Item.EquipItemByName) or EquipItemByName; if not f then return end
   local left = 0
   for sl, id in pairs(want) do
-    if id and id > 0 and sl ~= 13 and sl ~= 14 and not (DB.druid and sl >= 16 and sl <= 18) then
+    if id and id > 0 and sl ~= 13 and sl ~= 14 then   -- the clicked mode's weapons/idol count too
       local have = GetInventoryItemID("player", sl)
       local other = (sl == 11 and 12) or (sl == 12 and 11)
       if have ~= id and not (other and GetInventoryItemID("player", other) == id) then
@@ -209,11 +209,10 @@ local function activate(i)
   trinkPick(c.trink)
   if fixTimer then fixTimer:Cancel() end
   fixTimer = C_Timer.NewTimer(1.2 * #c.sets + 1, function() fillGear(c.sets) end)   -- after ItemRack (and the solo layer)
-  if GearModes_Druid_RefreshAll then GearModes_Druid_RefreshAll() elseif DB.druid and GearModes_DruidRefresh and not combat then GearModes_DruidRefresh() end
+  -- Dec 19 (Solomon: "if I hit a button to load a gear spec, load the spec"): a click puts on THIS mode's weapons too;
+  -- the Druid form rule only kicks in when you actually change form afterwards (never right after a click)
+  weaponsNow(c.sets)
   if GearModes_Mouseover then GearModes_Mouseover() end
-  if combat then
-    if DB.druid and GearModes_DruidRefresh then GearModes_DruidRefresh() else weaponsNow(c.sets) end -- weapons follow form / the mode
-  end
   say(("|cffffffff%s|r%s%s%s"):format(m.name or ("Mode " .. i), c.solo and " |cff66ff66(solo)|r" or "",
     combat and " (gear swaps after combat)" or "", specNote))
   if show then show() end
@@ -910,12 +909,18 @@ if select(2, UnitClass("player")) == "DRUID" then
   end
   local function weaponsSoon() for _, d in ipairs({ 0.05, 0.6, 1.5, 3 }) do C_Timer.After(d, swapWeapons) end end
 
-  function GearModes_DruidRefresh() setupKeys(); weaponsSoon() end
+  function GearModes_DruidRefresh() setupKeys() end   -- Dec 19: keys only - weapons change on a real form change, not on settings edits
 
   owner:RegisterEvent("PLAYER_LOGIN"); owner:RegisterEvent("PLAYER_REGEN_ENABLED"); owner:RegisterEvent("SPELLS_CHANGED")
   owner:RegisterEvent("UPDATE_BINDINGS"); owner:RegisterEvent("UPDATE_SHAPESHIFT_FORM"); owner:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
   owner:SetScript("OnEvent", function(_, e)
-    if e == "UPDATE_SHAPESHIFT_FORM" or e == "PLAYER_MOUNT_DISPLAY_CHANGED" then weaponsSoon(); return end
+    -- only a REAL form change swaps weapons (UPDATE_SHAPESHIFT_FORM also fires on zoning / buffs; mounting never does)
+    if e == "UPDATE_SHAPESHIFT_FORM" then
+      local f = curForm()
+      if f ~= owner.lastForm then owner.lastForm = f; weaponsSoon() end
+      return
+    end
+    if e == "PLAYER_MOUNT_DISPLAY_CHANGED" then return end
     if e == "PLAYER_REGEN_ENABLED" and not owner.pending then return end
     if e == "UPDATE_BINDINGS" and GetTime() - (owner.last or 0) < 1 then return end -- our own override binds fire it too
     C_Timer.After(0.2, function() owner.last = GetTime(); setupKeys() end)
