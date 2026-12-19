@@ -392,6 +392,7 @@ SlashCmdList.MANADOCK = function(msg)
     local n = tonumber(rest); if n and n >= 1 and n <= SLOTS then DB.slots[n] = { kind = "none" }; setupButtons() end
   elseif cmd == "always" then DB.always = not DB.always; visibility(); say("show when solo: " .. (DB.always and "ON" or "off"))
   elseif cmd == "reset" then DB.pos = nil; place(); say("placed under your group frames")
+  elseif cmd == "glow" then if ManaDock_GlowDebug then ManaDock_GlowDebug() end
   elseif cmd == "shout" then ManaDock_ShoutCmd(rest)
   elseif cmd == "defaults" then DB.slots = CopyTable(DEFAULTS); setupButtons(); say("default slots restored")
   else
@@ -546,24 +547,36 @@ local function stepCurve(th)
   return ok and c or nil
 end
 
+-- Dec 19 (Solomon: the glow never really worked): out of combat mana is readable -> compare plain numbers (no
+-- curve); in combat (secret mana) fall back to the curve. /md glow prints what each button sees.
+local glowDebug
 local function glowTick()
   local max = readMax()
+  local okc, curM = pcall(UnitPower, "player", MANA)
+  local plain = okc and safe(curM) and max
   for _, b in ipairs(buttons) do
     local id = b.itemID or b.macroItem
-    local need
-    if b:IsShown() and id and not b.icon:IsDesaturated() then
-      need = (id == MINDTAP) and mindtapNeed() or restoreOf(id)
-    end
-    if not need or not max or need >= max or not UnitPowerPercent then
+    local need, why
+    if not b:IsShown() then why = "hidden" elseif not id then why = "no item" elseif b.icon:IsDesaturated() then why = "greyed (cooldown / none in bags)"
+    else need = (id == MINDTAP) and mindtapNeed() or restoreOf(id); if not need then why = "unknown restore amount" end end
+    if need and max and need >= max then why = "restores more than your max mana"; need = nil end
+    if not need or not max then
       b.glow:Hide()
-    else
+    elseif plain then
+      local on = (max - curM) >= need
+      b.glow:SetAlpha(1); b.glow:SetShown(on); why = ("missing %d, restores %d -> %s"):format(max - curM, need, on and "GLOW" or "no")
+    elseif UnitPowerPercent then
       local th = math.floor((max - need) / max * 100 + 0.5) / 100
       if th ~= b.glowTh then b.glowTh = th; b.glowCurve = stepCurve(th + 0.001) end
       local ok, v = pcall(UnitPowerPercent, "player", MANA, false, b.glowCurve)
-      if ok and b.glowCurve and pcall(b.glow.SetAlpha, b.glow, v) then b.glow:Show() else b.glow:Hide() end
-    end
+      if ok and b.glowCurve and pcall(b.glow.SetAlpha, b.glow, v) then b.glow:Show(); why = "combat curve (glow below " .. math.floor(th * 100) .. "%)"
+      else b.glow:Hide(); why = "combat curve FAILED" end
+    else b.glow:Hide(); why = "no UnitPowerPercent" end
+    if glowDebug then print(("|cff66ccffManaDock|r glow %d: %s - %s"):format(_ or 0, id and ((C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or id) or "-", why or "?")) end
   end
+  glowDebug = nil
 end
+function ManaDock_GlowDebug() glowDebug = true; glowTick() end
 -- event-driven : glow alpha refreshes when your mana changes; cutoffs
 -- are rebuilt when max mana, gear, bags, cooldowns or combat state change. A slow 2s backstop catches the rest.
 local gf = CreateFrame("Frame")
