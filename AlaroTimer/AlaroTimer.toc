@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: Ala'ro Timer
+## Notes: Keep Ala'ro (or any NPC) HoTed: big Rejuv/Regrowth timers + BLOOM flash, and it makes the heal macros for you. /alaro
+## SavedVariables: HoTTargetDB
+AlaroTimer.lua

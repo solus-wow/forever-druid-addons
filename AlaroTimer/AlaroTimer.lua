@@ -1,4 +1,4 @@
--- HoTTarget: keep one NPC (e.g. Ala'ro) HoTed - big Rejuv/Regrowth countdowns + a BLOOM flash when a HoT runs out.
+-- Ala'ro Timer (was HoTTarget): keep one NPC (e.g. Ala'ro) HoTed - big Rejuv/Regrowth countdowns + a BLOOM flash when a HoT runs out.
 -- The macros call HoTTarget_Mark("<spell>") before casting; when that spell's cast SUCCEEDS within 2s we start our own
 -- timer (no aura reads -> nothing secret in combat). Durations = HoTWatch's learned ones (Rejuv 15 / Regrowth 27) or defaults.
 -- When a HoT runs out (= Bloom fires) the icon flashes 'BLOOM - recast' + a soft sound. Shift-drag to move.
@@ -17,7 +17,7 @@ local function dur(sp)
   local d = type(H) == "table" and type(H.dur) == "table" and tonumber(H.dur[sp])
   return (d and d > 0 and d) or DEF[sp]
 end
-local function say(m) print("|cff33ff99HoTTarget|r " .. m) end
+local function say(m) print("|cff33ff99Ala'ro Timer|r " .. m) end
 
 local F = CreateFrame("Frame", "HoTTargetFrame", UIParent)
 F:SetSize(150, 90); F:SetMovable(true); F:EnableMouse(false); F:SetClampedToScreen(true); F:Hide()
@@ -107,7 +107,74 @@ F:SetScript("OnUpdate", function(_, el)
   if not any and not F.test and not InCombatLockdown() then F:Hide() end
 end)
 
-SLASH_HOTTARGET1 = "/hott"
+-- ---------- settings: NPC name + the two macros (drag the icons to your bar) ----------
+local function macroBody(sp)
+  return ("#showtooltip %s\n/run HoTTarget_Mark(\"%s\")\n/targetexact %s\n/cast %s\n/targetlasttarget"):format(sp, sp, DB.name, sp)
+end
+local MACRO = { Rejuvenation = "Alaro Rejuv", Regrowth = "Alaro Regrowth" }
+local function makeMacro(sp, pickup)
+  if InCombatLockdown() then say("can't make macros in combat"); return end
+  local name, body = MACRO[sp], macroBody(sp)
+  local idx = GetMacroIndexByName(name)
+  if idx and idx > 0 then EditMacro(idx, name, "INV_Misc_QuestionMark", body)
+  else
+    local ok, r = pcall(CreateMacro, name, "INV_Misc_QuestionMark", body, true)
+    if not ok or not r then say("couldn't make the macro - your character macro slots may be full"); return end
+  end
+  if pickup then PickupMacro(name) end
+  return true
+end
+local function refreshMacros() for sp in pairs(MACRO) do if (GetMacroIndexByName(MACRO[sp]) or 0) > 0 then makeMacro(sp) end end end
+local opt
+local function buildOpt()
+  opt = CreateFrame("Frame", "AlaroTimerOptions", UIParent, "BasicFrameTemplateWithInset")
+  opt:SetSize(330, 190); opt:SetPoint("CENTER"); opt:SetMovable(true); opt:EnableMouse(true)
+  opt:RegisterForDrag("LeftButton"); opt:SetScript("OnDragStart", opt.StartMoving); opt:SetScript("OnDragStop", opt.StopMovingOrSizing)
+  opt:SetFrameStrata("DIALOG"); opt:SetToplevel(true); opt:Hide()
+  tinsert(UISpecialFrames, "AlaroTimerOptions")
+  local t = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); t:SetPoint("TOP", 0, -5); t:SetText("Ala'ro Timer")
+  local l = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); l:SetPoint("TOPLEFT", 16, -36); l:SetText("Heal this NPC:")
+  opt.name = CreateFrame("EditBox", nil, opt, "InputBoxTemplate"); opt.name:SetSize(150, 22); opt.name:SetPoint("LEFT", l, "RIGHT", 10, 0); opt.name:SetAutoFocus(false)
+  opt.name:SetScript("OnEnterPressed", function(s) local v = strtrim(s:GetText()); if v ~= "" then DB.name = v; title:SetText(v); refreshMacros() end; s:ClearFocus() end)
+  local h = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); h:SetPoint("TOPLEFT", 16, -66); h:SetWidth(300); h:SetJustifyH("LEFT")
+  h:SetText("Drag an icon to your action bar - that's the macro. It heals the NPC and puts your old target back.")
+  local x = 40
+  for _, sp in ipairs({ "Rejuvenation", "Regrowth" }) do
+    local b = CreateFrame("Button", nil, opt); b:SetSize(44, 44); b:SetPoint("TOPLEFT", x, -96)
+    local tx = b:CreateTexture(nil, "ARTWORK"); tx:SetAllPoints()
+    tx:SetTexture((C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(sp)) or (sp == "Rejuvenation" and "Interface\\Icons\\Spell_Nature_Rejuvenation" or "Interface\\Icons\\Spell_Nature_ResistNature"))
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    local fl = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); fl:SetPoint("LEFT", b, "RIGHT", 6, 0); fl:SetText(sp)
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", function() makeMacro(sp, true) end)
+    b:SetScript("OnClick", function() if makeMacro(sp, true) then say(sp .. " macro on your cursor - drop it on a bar") end end)
+    b:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine(sp .. " on " .. DB.name); GameTooltip:AddLine("Drag to your action bar", 1, 1, 1); GameTooltip:Show() end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    x = x + 140
+  end
+  opt.snd = CreateFrame("CheckButton", nil, opt, "UICheckButtonTemplate"); opt.snd:SetSize(24, 24); opt.snd:SetPoint("BOTTOMLEFT", 14, 12)
+  local sl = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); sl:SetPoint("LEFT", opt.snd, "RIGHT", 2, 0); sl:SetText("Sound on Bloom")
+  opt.snd:SetScript("OnClick", function(c) DB.sound = c:GetChecked() and true or false end)
+  local tb = CreateFrame("Button", nil, opt, "UIPanelButtonTemplate"); tb:SetSize(90, 22); tb:SetPoint("BOTTOMRIGHT", -14, 12); tb:SetText("Test / move")
+  tb:SetScript("OnClick", function() SlashCmdList.HOTTARGET("test") end)
+end
+function AlaroTimer_Options()
+  if not DB then return end
+  if not opt then buildOpt() end
+  if opt:IsShown() then opt:Hide() return end
+  opt.name:SetText(DB.name); opt.snd:SetChecked(DB.sound ~= false); opt:Show()
+end
+do  -- entry in the addons list by the minimap
+  local f = CreateFrame("Frame"); f:RegisterEvent("PLAYER_LOGIN")
+  f:SetScript("OnEvent", function()
+    if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
+      pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, { text = "Ala'ro Timer", icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
+        notCheckable = true, func = function() AlaroTimer_Options() end })
+    end
+  end)
+end
+
+SLASH_HOTTARGET1 = "/alaro"; SLASH_HOTTARGET2 = "/hott"
 SlashCmdList.HOTTARGET = function(m)
   if not DB then say("still loading - try again in a moment"); return end
   local cmd, rest = (m or ""):match("^(%S*)%s*(.-)$")
@@ -115,8 +182,9 @@ SlashCmdList.HOTTARGET = function(m)
     F.test = not F.test; F:EnableMouse(F.test); F:Show()
     if F.test then expires.Rejuvenation = GetTime() + 5; expires.Regrowth = GetTime() + 9 end
     say(F.test and "test ON (shift-drag to move, /hott test again to stop)" or "test off")
-  elseif cmd == "name" and rest ~= "" then DB.name = rest; title:SetText(rest); say("watching " .. rest)
+  elseif cmd == "name" and rest ~= "" then DB.name = rest; title:SetText(rest); refreshMacros(); say("watching " .. rest)
   elseif cmd == "sound" then DB.sound = DB.sound == false; say("sound " .. (DB.sound == false and "off" or "on"))
   elseif cmd == "reset" then DB.pos = nil; F:ClearAllPoints(); F:SetPoint("CENTER", 0, -170); say("position reset")
-  else say("Rejuv " .. dur("Rejuvenation") .. "s, Regrowth " .. dur("Regrowth") .. "s. /hott test | name <npc> | sound | reset") end
+  elseif cmd == "" then AlaroTimer_Options()
+  else say("Rejuv " .. dur("Rejuvenation") .. "s, Regrowth " .. dur("Regrowth") .. "s. /alaro (settings + macros) | test | name <npc> | sound | reset") end
 end
