@@ -75,6 +75,11 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 
 Only want one? Copy only that folder. Macros don't need installing: open the `.txt`, copy, paste into `/macro`.
 
+> **Moving things on screen:** hold **Shift** and **click-drag** any bar, button row or icon to move it. Positions are saved.
+> - **GearModes:** the bar must be unlocked first (`/gm lock` toggles)
+> - **HoTTarget / Innervate Follow:** type `/hott test` or `/if test` first so the icons show, then shift-drag them
+> - **ManaDock / PartyBuffs:** shift-drag the bar or sidebar any time (`/md reset` puts ManaDock back under your group frames)
+
 ---
 
 ## GearModes: setup
