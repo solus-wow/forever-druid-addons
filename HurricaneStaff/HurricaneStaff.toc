@@ -1,5 +1,0 @@
-## Interface: 16001, 11509
-## Title: Hurricane Staff
-## Notes: Swaps to your Hurricane staff when you cast Hurricane, and back to your normal weapons when the channel ends. /hstaff
-## SavedVariablesPerCharacter: HurricaneStaffDB
-HurricaneStaff.lua

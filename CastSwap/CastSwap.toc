@@ -1,0 +1,6 @@
+## Interface: 16001, 11509
+## Title: Cast Swap
+## Notes: One casting ItemRack set goes on while you cast your chosen spells, your gear comes back after. Drag-to-bar macros. Any class. /cswap
+## OptionalDeps: ItemRack
+## SavedVariablesPerCharacter: CastSwapDB, HurricaneStaffDB
+CastSwap.lua

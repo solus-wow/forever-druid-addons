@@ -25,44 +25,17 @@ Look after your healing partner's mana.
 - The button **glows** when they drop under 20% and Innervate is ready
 - Pop-out list of every mana user in the group: click a name to switch
 
-### 🌪️ Hurricane Staff (Balance / any Druid)
-Big Hurricane, normal weapons the rest of the time.
-- One macro: your **Hurricane staff** goes on and Hurricane starts
-- When the channel ends (finished, moved, interrupted, failed) your **normal weapons go straight back**
-- Works in combat; no other addons needed
-
-### 🎛️ GearModes (any class)
-One button per role: Tank / DPS / Heal / Farm, you name them.
-- Click a mode: equips its **ItemRack set** and picks its **Trinketeer profile**
-- The lit button = the set you're actually wearing
-- A red bar warns when your **talents don't match** the mode (click it to switch spec)
-- Big red **GEAR IS OFF-SPEC** warning when the gear you're wearing belongs to your other talent spec (click it to fix; toggle in `/gm`)
-- **Solo/party split** per mode: tick it and the mode gets a Solo row. With the **SOLO** toggle (top of the bar) on and nobody in your group, the Solo set goes on *top* of the normal set - it only needs the slots that differ (e.g. a defensive ring + cloak for solo farming). Joining a group switches back to party gear by itself
-- Options window (`/gm`): icon, name, spec, set, profile and a **keybind** per mode
-- Druids: tick *Druid* and each mode's key also shifts you into Cat / Bear / Caster, and your weapon + idol follow your form
-
-### 🔷 ManaDock (any mana class)
-Your mana where your eyes are while healing.
-- Mana bar **under your party/raid frames** + a row of one-click buttons
-- Defaults: self-**Innervate** (druids), **ManaPot** (drink out of combat, best potion in combat; made for you), **Demonic/Dark Rune**, **Mindtap Talisman**, 1 free slot
-- Buttons **glow gold** when using them now won't waste mana
-- Optional party shouts: "Innervating myself" / "OOM for 1:30"
-
-### ✨ PartyBuffs (any class)
-Never forget Thorns on the tank again.
-- Small sidebar next to your party frames: tick which buff each person should have
-- Missing or expiring buff → a **clickable icon**: one click = one cast on that person (out of combat)
-- Also a Ley Line / drink reminder when your mana is low
-
-### 🖱️ MouseoverSpec (Druid)
-Blizzard's Mouseover Cast, but only where you want it.
-- **ON** in Resto and in Bear form, **OFF** in Cat form, switches by itself on every shapeshift
+### 🌀 Cast Swap (any class)
+Gear that only goes on while you cast.
+- Pick **one ItemRack set** (e.g. a big spell-damage staff, or a healing-power set)
+- Drag spells into the list (or **Add my cast spells**), then **drag a spell's icon to your action bar**: that's its macro
+- Pressing it puts the set on, casts, and puts your normal gear straight back when the cast or channel ends
+- In combat only weapons / idol can swap (WoW rule); out of combat every slot of the set swaps
 
 ### ⌨️ Macros
 Copy-paste macros in the [`Macros`](Macros) folder:
 | Macro | Spec | |
 |---|---|---|
-| **Hurricane staff** | Any | Staff on + Hurricane, weapons back when it ends (needs Hurricane Staff) |
 | **Rejuv / Regrowth on Ala'ro** | Resto | Heals Ala'ro and puts your old target back (feeds HoTTarget) |
 
 ---
@@ -70,7 +43,7 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 ## Install (2 minutes)
 
 1. **Download** the [zip](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip) and **unzip** it.
-2. Copy the addon folders you want (`GearModes`, `ManaDock`, `PartyBuffs`, `MouseoverSpec`, `HoTTarget`, `InnervateFollow`, `HurricaneStaff`) into your addons folder:
+2. Copy the addon folders you want (`GearModes`, `ManaDock`, `PartyBuffs`, `MouseoverSpec`, `HoTTarget`, `InnervateFollow`, `CastSwap`) into your addons folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
    - **Mac:** `Applications/World of Warcraft/_forever_/Interface/AddOns`
 3. **Restart WoW** (or `/reload`). Tick them in the AddOns list on the character screen.
@@ -134,17 +107,12 @@ Nothing to set up. `/mos` shows status, `/mos bear off` (or `resto`/`feral`) cha
 
 Only HoTs cast **through the macros** are tracked. Default durations: Rejuv 15s / Regrowth 27s (talented).
 
-## Hurricane Staff: setup
+## Cast Swap: setup
 
-1. **Wield** your Hurricane staff and type `/hstaff set` (or `/hstaff set <shift-click the staff>`).
-2. Put your normal weapons back on and make the macro from [`Macros/hurricane-staff.txt`](Macros/hurricane-staff.txt).
-3. Press it: staff on, Hurricane channels, weapons back when it stops.
-
-| Command | Does |
-|---|---|
-| `/hstaff set [item]` | remember the staff (what you're wielding if no item) |
-| `/hstaff` | show the staff + the macro |
-| `/hstaff spell <name>` | use it for a different channelled spell (e.g. Tranquility) |
+1. Make an ItemRack set with the gear you want while casting (only the slots that change).
+2. Type `/cswap`, click **Casting set** and pick it.
+3. Drag spells from your spellbook into the box (or click **Add my cast spells**; channels like Hurricane need dragging).
+4. Drag a spell's icon from the box onto your action bar. Done.
 
 ## Innervate Follow: setup
 

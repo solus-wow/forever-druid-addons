@@ -294,3 +294,6 @@ ev:SetScript("OnUpdate", function(_, dt)
   acc = acc + dt; if acc < 0.5 or not DB then return end
   acc = 0; refresh()
 end)
+
+-- addon compartment (addons button by the minimap): click = show / hide the sidebar, same as /pb
+function PartyBuffs_Compartment() SlashCmdList.PARTYBUFFS("") end

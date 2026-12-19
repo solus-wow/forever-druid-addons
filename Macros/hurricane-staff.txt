@@ -1,7 +1,0 @@
-#showtooltip Hurricane
-/run HurricaneStaff_Swap()
-/cast Hurricane
-
--- Needs the Hurricane Staff addon. First wield your Hurricane staff and type /hstaff set.
--- Press: staff goes on, Hurricane starts. When the channel ends (or you move / get interrupted)
--- your normal weapons go straight back on.
