@@ -146,6 +146,22 @@ local function cfg(m)   -- { sets = {layered set names}, trink = profile, solo =
   return { sets = { m and m.set }, trink = m and m.trink }
 end
 local layerTimer
+-- in combat armor can't change (ItemRack queues it), but weapons + idol can: put them on right away
+local function weaponsNow(sets)
+  local E = {}
+  for _, n in ipairs(sets) do
+    local st = rackSet(n)
+    if st and type(st.equip) == "table" then for sl = 16, 18 do if st.equip[sl] ~= nil then E[sl] = st.equip[sl] end end end
+  end
+  local f = (C_Item and C_Item.EquipItemByName) or EquipItemByName; if not f then return end
+  for _, sl in ipairs({ 16, 18, 17 }) do
+    local id = baseID(E[sl])
+    if id and id > 0 and GetInventoryItemID("player", sl) ~= id then
+      local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id)) or 0
+      if n > 0 then if sl == 17 then C_Timer.After(0.35, function() pcall(f, id, 17) end) else pcall(f, id, sl) end end
+    end
+  end
+end
 local function activate(i)
   local m = DB and i and DB.modes[i]; if type(m) ~= "table" then return end
   DB.active = i
@@ -164,6 +180,9 @@ local function activate(i)
     end
   end
   trinkPick(c.trink)
+  if combat then
+    if DB.druid and GearModes_DruidRefresh then GearModes_DruidRefresh() else weaponsNow(c.sets) end -- weapons follow form / the mode
+  end
   say(("|cffffffff%s|r%s%s%s"):format(m.name or ("Mode " .. i), c.solo and " |cff66ff66(solo)|r" or "",
     combat and " (gear swaps after combat)" or "", specNote))
   if show then show() end
@@ -775,6 +794,7 @@ if select(2, UnitClass("player")) == "DRUID" then
   local function busy()
     if CursorHasItem and CursorHasItem() then return true end
     for i = 16, 18 do if IsInventoryItemLocked(i) then return true end end
+    if InCombatLockdown() or UnitAffectingCombat("player") then return false end -- in combat ItemRack only queues armor: swap weapons anyway
     local IR = _G.ItemRack
     if type(IR) ~= "table" then return false end
     return (IR.SetSwapping or (type(IR.SetsWaiting) == "table" and #IR.SetsWaiting > 0)) and true or false
