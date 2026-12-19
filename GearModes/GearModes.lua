@@ -515,7 +515,7 @@ local function buildOptions()
     GameTooltip:AddLine("Druid tricks"); GameTooltip:AddLine("Each mode gets a Form. Its keybind also shifts you into that form,", 1, 1, 1)
     GameTooltip:AddLine("and your weapons + idol follow your form (from the mode with that form).", 1, 1, 1); GameTooltip:Show() end)
   opt.druid:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  opt.hint = opt:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); opt.hint:SetPoint("BOTTOMRIGHT", -14, 16)
+  opt.hint = opt:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); opt.hint:SetPoint("BOTTOMLEFT", 16, 42)
   opt.hint:SetText("Click a button to pick from a list. Key: click, then press a key (right-click clears).")
 end
 
@@ -622,7 +622,7 @@ local function refreshOptions()
       r.del:SetScript("OnLeave", function() GameTooltip:Hide() end)
     else r:Hide(); r.sub:Hide() end
   end
-  opt:SetHeight(-yy + 54)
+  opt:SetHeight(-yy + 76) -- rows + hint line + bottom buttons
   opt.add:SetEnabled(#DB.modes < MAXM)
   opt.add:SetScript("OnClick", function()
     local n = #DB.modes + 1
