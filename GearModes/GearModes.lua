@@ -25,6 +25,7 @@ local ICONS = {
   "Ability_Rogue_Eviscerate", "Ability_Hunter_RunningShot", "Spell_Shadow_ShadowBolt", "INV_Shield_06",
   "INV_Sword_27", "INV_Staff_13", "INV_Misc_Herb_19", "INV_Pick_02", "INV_Misc_Fish_02", "Ability_Mount_RidingHorse",
   "INV_Misc_Bag_10", "INV_Misc_QuestionMark",
+  "INV_Misc_Coin_01", "INV_Misc_Coin_02", "INV_Misc_Coin_03", "INV_Misc_Coin_04", "INV_Misc_Coin_05", "INV_Misc_Coin_06", "INV_Misc_Coin_17", -- money
   "Ability_Druid_Maul", "Ability_Druid_Rake", "Ability_Druid_Mangle2", "Spell_Nature_Regeneration", "Spell_Nature_Rejuvenation",
   "Spell_Nature_ResistNature", "Spell_Nature_Tranquility", "Spell_Nature_ForceOfNature", "Spell_Nature_Thorns", "Spell_Arcane_StarFire",
   "Ability_Druid_AquaticForm", "Ability_Warrior_ShieldWall", "Ability_Warrior_Sunder", "Ability_Defend", "INV_Shield_04",
