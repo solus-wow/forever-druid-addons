@@ -135,7 +135,9 @@ local show, bindNames
 -- then the Solo set on top - the Solo set only needs the slots that differ (ItemRack sets equip only their own
 -- slots), everything else falls through to the Party set. Joining a group switches back by itself.
 local function grouped() return (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) or false end
-local function soloActive() return DB and DB.soloOn and not grouped() or false end
+-- Dec 19 (Solomon): the SOLO button always wins (solo dungeon farming uses a fake group); joining / leaving a group
+-- flips it (join = off, leave = on), and a click after that is respected until the next group change
+local function soloActive() return DB and DB.soloOn and true or false end
 local function hasSplit() for _, m in ipairs(DB.modes) do if m.split then return true end end return false end
 local function cfg(m)   -- { sets = {layered set names}, trink = profile, solo = bool }
   if m and m.split and soloActive() and type(m.solo) == "table" then
@@ -238,7 +240,7 @@ end
 function GearModes_ToggleSolo()
   if not DB then return end
   DB.soloOn = (not DB.soloOn) or nil
-  say("SOLO " .. (DB.soloOn and ("|cff66ff66ON|r" .. (grouped() and " (kicks in when you leave the group)" or "")) or "|cffaaaaaaOFF|r"))
+  say("SOLO " .. (DB.soloOn and "|cff66ff66ON|r" or "|cffaaaaaaOFF|r"))
   reapplySplit()
 end
 local function groupCheck()
@@ -246,7 +248,10 @@ local function groupCheck()
   local g = grouped()
   local changed = wasGrouped ~= nil and g ~= wasGrouped
   wasGrouped = g
-  if changed and DB.soloOn then say(g and "joined a group - party gear" or "solo - solo gear"); reapplySplit() end
+  if changed and hasSplit() then
+    DB.soloOn = (not g) or nil
+    say(g and "joined a group - SOLO off (click it to keep solo gear)" or "left the group - SOLO on"); reapplySplit()
+  end
 end
 
 local function iconOf(m) return tex(m.icon) or setIcon(m.set) or "Interface\\Icons\\INV_Misc_QuestionMark" end
@@ -307,8 +312,8 @@ local function buildBar()
   soloBtn:SetScript("OnDragStart", function() if not DB.locked and IsShiftKeyDown() then bar:StartMoving() end end)
   soloBtn:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
   soloBtn:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine("SOLO")
-    GameTooltip:AddLine("On: modes with a solo/party split use their Solo gear while you're not in a group.", 1, 1, 1, true)
-    GameTooltip:AddLine("Joining a group switches to Party gear by itself, leaving switches back.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
+    GameTooltip:AddLine("On: modes with a solo/party split use their Solo gear - even in a group.", 1, 1, 1, true)
+    GameTooltip:AddLine("Joining a group turns it off, leaving turns it on; click to override any time.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
   soloBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   specBar = CreateFrame("Button", nil, bar, BackdropTemplateMixin and "BackdropTemplate" or nil)
   specBar:SetHeight(14)
@@ -405,7 +410,7 @@ show = function()
   if hasSplit() then
     soloBtn:ClearAllPoints(); soloBtn:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4); soloBtn:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 4)
     local on, act = DB.soloOn, soloActive()
-    soloBtn.t:SetText(on and not act and "SOLO (group)" or "SOLO")
+    soloBtn.t:SetText("SOLO")
     if soloBtn.SetBackdropColor then
       if act then soloBtn:SetBackdropColor(0.15, 0.55, 0.15, 0.95) elseif on then soloBtn:SetBackdropColor(0.5, 0.4, 0.1, 0.9) else soloBtn:SetBackdropColor(0.15, 0.15, 0.15, 0.8) end
     end
