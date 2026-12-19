@@ -39,7 +39,7 @@ One button per role: Tank / DPS / Heal / Farm, you name them.
 - Big red **GEAR IS OFF-SPEC** warning when the gear you're wearing belongs to your other talent spec (click it to fix; toggle in `/gm`)
 - **Solo/party split** per mode: tick it and the mode gets a Solo row. With the **SOLO** toggle (top of the bar) on and nobody in your group, the Solo set goes on *top* of the normal set - it only needs the slots that differ (e.g. a defensive ring + cloak for solo farming). Joining a group switches back to party gear by itself
 - Options window (`/gm`): icon, name, spec, set, profile and a **keybind** per mode
-- Druids: tick *Druid tricks* and each mode's key also shifts you into Cat / Bear / Caster, and your weapon + idol follow your form
+- Druids: tick *Druid* and each mode's key also shifts you into Cat / Bear / Caster, and your weapon + idol follow your form
 
 ### 🔷 ManaDock (any mana class)
 Your mana where your eyes are while healing.

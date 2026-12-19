@@ -460,6 +460,7 @@ local function buildOptions()
   local hdr = { { "Icon", 56 }, { "Name", 106 }, { "Talents", 222 }, { "ItemRack set", 296 }, { "Trinketeer profile", 430 }, { "Key", 564 }, { "Form", 650 } }
   for _, h in ipairs(hdr) do
     local f = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); f:SetPoint("TOPLEFT", h[2], -32); f:SetText(h[1])
+    if h[1] == "Form" then opt.formHdr = f end
   end
   local sh = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); sh:SetPoint("TOPLEFT", 8, -24); sh:SetWidth(46)
   sh:SetJustifyH("CENTER"); sh:SetText("Solo/\nparty split")
@@ -509,7 +510,7 @@ local function buildOptions()
   opt.druid = CreateFrame("CheckButton", nil, opt, "UICheckButtonTemplate"); opt.druid:SetSize(24, 24)
   opt.druid:SetPoint("LEFT", opt.lock, "RIGHT", 12, 0)
   opt.druid.t = opt.druid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); opt.druid.t:SetPoint("LEFT", opt.druid, "RIGHT", 2, 0)
-  opt.druid.t:SetText("Druid tricks (form keys + form weapons)")
+  opt.druid.t:SetText("Druid (changing spec casts form)")
   opt.druid:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP")
     GameTooltip:AddLine("Druid tricks"); GameTooltip:AddLine("Each mode gets a Form. Its keybind also shifts you into that form,", 1, 1, 1)
     GameTooltip:AddLine("and your weapons + idol follow your form (from the mode with that form).", 1, 1, 1); GameTooltip:Show() end)
@@ -522,6 +523,8 @@ local function refreshOptions()
   if not opt or not opt:IsShown() then return end
   local sets, profs = rackSets(), trinkProfiles()
   local yy = -46
+  local df = (DB.druid and select(2, UnitClass("player")) == "DRUID") and true or false
+  opt:SetWidth(df and 770 or 696); opt.formHdr:SetShown(df) -- Form column only with the Druid box ticked
   for i = 1, MAXM do
     local r, m = opt.rows[i], DB.modes[i]
     if m then
@@ -579,7 +582,8 @@ local function refreshOptions()
       r.key:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
       local FORMS = { "Caster", "Cat", "Bear" }
-      r.form:SetShown((DB.druid and select(2, UnitClass("player")) == "DRUID") and true or false)
+      r.form:SetShown(df)
+      r.del:ClearAllPoints(); r.del:SetPoint("LEFT", df and 716 or 642, 0)
       r.form:SetText(m.form or "none")
       r.form:SetScript("OnClick", function(s)
         local FI = { Caster = "Spell_Nature_HealingTouch", Cat = "Ability_Druid_CatForm", Bear = "Ability_Racial_BearForm" }
