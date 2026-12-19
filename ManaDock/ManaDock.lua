@@ -645,12 +645,12 @@ C_Timer.NewTicker(2, function() if DB then glowTick(); if not InCombatLockdown()
 -- 1) Self-Innervate -> party/raid: "Innervating myself - full mana regen for 20s"
 -- 2) OOM call: in combat, in a group, every mana button is on a cooldown of at least DB.shout.min (30s) and your mana
 --    is under DB.shout.pct (10%; if the game hides your mana in combat it goes by the cooldowns alone) ->
---    "Solus is totally OOM - either kill the thing or run". Once per dry spell (resets when a button is ready or combat ends).
+--    "Solus is totally OOM - either kill the thing or run!!!". Once per dry spell (resets when a button is ready or combat ends).
 -- /md shout on|off | /md shout min <sec> | /md shout pct <n> | /md shout innervate <text> | /md shout oom <text>
 --   placeholders in the OOM text: {player} {time} {item}; /md shout test = print both to yourself
 local SH_DEF = { on = true, min = 30, pct = 10,
   innervate = "Innervating myself - full mana regen for 20s",
-  oom = "{player} is totally OOM - either kill the thing or run" }
+  oom = "{player} is totally OOM - either kill the thing or run!!!" }
 local function sh()
   if not DB then return SH_DEF end
   if type(DB.shout) ~= "table" then DB.shout = {} end
@@ -659,6 +659,8 @@ local function sh()
     DB.shout.v2 = true
     if DB.shout.pct == 25 then DB.shout.pct = 10 end
     if DB.shout.oom == "OOM - no mana for {time} ({item})" then DB.shout.oom = SH_DEF.oom end
+  end
+  if DB.shout.oom == "{player} is totally OOM - either kill the thing or run" then DB.shout.oom = SH_DEF.oom
   end
   return DB.shout
 end
