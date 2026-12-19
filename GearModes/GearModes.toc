@@ -2,9 +2,5 @@
 ## Title: GearModes
 ## Notes: Mode buttons (Tank / DPS / Heal / Farm...): one click equips an ItemRack set + Trinketeer profile and checks your talents, solo/party split. Any class. /gm
 ## OptionalDeps: ItemRack, Trinketeer
-## IconTexture: Interface\Icons\INV_Misc_Gear_01
-## AddonCompartmentFunc: GearModes_Compartment
-## AddonCompartmentFuncOnEnter: GearModes_CompartmentEnter
-## AddonCompartmentFuncOnLeave: GearModes_CompartmentLeave
 ## SavedVariablesPerCharacter: GearModesDB
 GearModes.lua

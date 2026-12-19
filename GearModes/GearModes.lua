@@ -839,3 +839,20 @@ if select(2, UnitClass("player")) == "DRUID" then
     C_Timer.After(0.2, function() owner.last = GetTime(); setupKeys() end)
   end)
 end
+
+
+-- entry in the addons list by the minimap (registered at load: works after a /reload, no toc caching)
+do
+  local f = CreateFrame("Frame")
+  f:RegisterEvent("PLAYER_LOGIN")
+  f:SetScript("OnEvent", function()
+    if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
+      pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
+        text = "GearModes", icon = "Interface\\Icons\\INV_Misc_Gear_01", notCheckable = true,
+        func = function() if GearModes_Options then GearModes_Options() end end,
+        funcOnEnter = function(btn) GameTooltip:SetOwner(btn, "ANCHOR_LEFT"); GameTooltip:AddLine("GearModes"); GameTooltip:AddLine("Click: open", 1, 1, 1); GameTooltip:Show() end,
+        funcOnLeave = function() GameTooltip:Hide() end,
+      })
+    end
+  end)
+end
