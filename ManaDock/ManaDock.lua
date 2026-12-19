@@ -713,14 +713,30 @@ local function soonest()
   if not any then return nil end
   return best, name
 end
+-- last readable mana % (out of combat) + 'used a mana tool this fight' flag, for the hidden-mana case
+local lastPct, usedThisFight = nil, false
+do
+  local lp = CreateFrame("Frame")
+  lp:RegisterEvent("PLAYER_REGEN_ENABLED"); lp:RegisterEvent("PLAYER_REGEN_DISABLED"); lp:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+  lp:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_REGEN_ENABLED" then usedThisFight = false end
+    if e == "PLAYER_REGEN_DISABLED" then usedThisFight = false end
+    local okM, m = pcall(UnitPowerMax, "player", MANA); local okN, n = pcall(UnitPower, "player", MANA)
+    if okM and okN and safe(m) and safe(n) and m > 0 then lastPct = n / m * 100 end
+  end)
+end
 local function manaLow(pct)
   local okM, max = pcall(UnitPowerMax, "player", MANA)
   local okN, now = pcall(UnitPower, "player", MANA)
   if okM and okN and safe(max) and safe(now) and max > 0 then return now / max * 100 < pct end
-  return true -- hidden in combat: go by the cooldowns
+  -- hidden in combat (Dec 19, user: it shouted at full mana the next pull with tools still on cooldown): only
+  -- trust "all tools on cooldown" if you used a mana tool THIS fight, or you started the fight under half mana
+  return usedThisFight or (lastPct ~= nil and lastPct < 50)
 end
 local dry = false
+local oomHoldUntil = 0   -- Dec 19 (user): no OOM call while a mana tool is still refilling you (Innervate 20s, pots/runes)
 local function oomCheck()
+  if GetTime() < oomHoldUntil then return end
   local c = sh()
   if dry then   -- re-arm only once your mana is back above 50% (readable numbers only)
     local okM, m = pcall(UnitPowerMax, "player", MANA); local okN, n = pcall(UnitPower, "player", MANA)
@@ -751,12 +767,15 @@ shF:SetScript("OnEvent", function(_, e, unit, a2, a3, a4)
       if name ~= "Innervate" then return false end
       return a2 == nil or a2 == "" or a2 == UnitName("player")
     end)
-    if ok and isSelf then innSelfAt = GetTime() end
+    if ok and isSelf then innSelfAt = GetTime() elseif not ok then innSelfAt = GetTime() end   -- target unreadable (combat): treat as self for the OOM hold
     return
   end
   -- UNIT_SPELLCAST_SUCCEEDED: unit, castGUID, spellID
   local ok, isInn = pcall(function() return spellName(a3) == "Innervate" end)
   if ok and isInn and GetTime() - innSelfAt < 3 and sh().on and chan() then shout(sh().innervate) end
+  if ok and isInn and GetTime() - innSelfAt < 3 then oomHoldUntil = math.max(oomHoldUntil, GetTime() + 22); usedThisFight = true end
+  local okN, nm = pcall(function() local n = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(a3)); if issecretvalue and issecretvalue(n) then return nil end; return n end)
+  if okN and type(nm) == "string" and (nm:find("Mana") or nm:find("Rune") or nm:find("Mindtap")) then oomHoldUntil = math.max(oomHoldUntil, GetTime() + 12); usedThisFight = true end
   C_Timer.After(0.4, oomCheck) -- after onCast/updateCooldowns started the button's timer
 end)
 C_Timer.NewTicker(2, function() if DB and (InCombatLockdown() or UnitAffectingCombat("player")) then oomCheck() end end)
