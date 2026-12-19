@@ -1,0 +1,6 @@
+## Interface: 16001, 11509
+## Title: GearModes
+## Notes: Mode buttons (Tank / DPS / Heal / Farm...): one click equips an ItemRack set + Trinketeer profile and checks your talents. Any class. /gm
+## OptionalDeps: ItemRack, Trinketeer
+## SavedVariablesPerCharacter: GearModesDB
+GearModes.lua

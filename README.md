@@ -2,7 +2,7 @@
 
 # 🌿 Forever Druid Toolkit
 
-**Small, focused addons and macros for Druids in WoW Forever.**
+**Small, focused addons and macros for Druids (and healers) in WoW Forever.**
 Resto, Balance or Feral: tools that show you what matters, without the clutter.
 
 [**⬇ Download the latest release**](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip)
@@ -31,6 +31,31 @@ Big Hurricane, normal weapons the rest of the time.
 - When the channel ends (finished, moved, interrupted, failed) your **normal weapons go straight back**
 - Works in combat; no other addons needed
 
+### 🎛️ GearModes (any class)
+One button per role: Tank / DPS / Heal / Farm, you name them.
+- Click a mode: equips its **ItemRack set** and picks its **Trinketeer profile**
+- The lit button = the set you're actually wearing
+- A red bar warns when your **talents don't match** the mode (click it to switch spec)
+- Options window (`/gm`): icon, name, spec, set, profile and a **keybind** per mode
+- Druids: tick *Druid tricks* and each mode's key also shifts you into Cat / Bear / Caster, and your weapon + idol follow your form
+
+### 🔷 ManaDock (any mana class)
+Your mana where your eyes are while healing.
+- Mana bar **under your party/raid frames** + a row of one-click buttons
+- Defaults: self-**Innervate** (druids), **ManaPot** (drink out of combat, best potion in combat; made for you), **Demonic/Dark Rune**, **Mindtap Talisman**, 1 free slot
+- Buttons **glow gold** when using them now won't waste mana
+- Optional party shouts: "Innervating myself" / "OOM for 1:30"
+
+### ✨ PartyBuffs (any class)
+Never forget Thorns on the tank again.
+- Small sidebar next to your party frames: tick which buff each person should have
+- Missing or expiring buff → a **clickable icon**: one click = one cast on that person (out of combat)
+- Also a Ley Line / drink reminder when your mana is low
+
+### 🖱️ MouseoverSpec (Druid)
+Blizzard's Mouseover Cast, but only where you want it.
+- **ON** in Resto and in Bear form, **OFF** in Cat form, switches by itself on every shapeshift
+
 ### ⌨️ Macros
 Copy-paste macros in the [`Macros`](Macros) folder:
 | Macro | Spec | |
@@ -43,7 +68,7 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 ## Install (2 minutes)
 
 1. **Download** the [zip](https://github.com/solus-wow/forever-druid-addons/releases/latest/download/ForeverDruidToolkit.zip) and **unzip** it.
-2. Copy the addon folders (`HoTTarget`, `InnervateFollow`, `HurricaneStaff`) into your addons folder:
+2. Copy the addon folders you want (`GearModes`, `ManaDock`, `PartyBuffs`, `MouseoverSpec`, `HoTTarget`, `InnervateFollow`, `HurricaneStaff`) into your addons folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
    - **Mac:** `Applications/World of Warcraft/_forever_/Interface/AddOns`
 3. **Restart WoW** (or `/reload`). Tick them in the AddOns list on the character screen.
@@ -51,6 +76,40 @@ Copy-paste macros in the [`Macros`](Macros) folder:
 Only want one? Copy only that folder. Macros don't need installing: open the `.txt`, copy, paste into `/macro`.
 
 ---
+
+## GearModes: setup
+
+1. Make your gear sets in **ItemRack** (and profiles in **Trinketeer**, optional).
+2. Type `/gm`, add a mode, click its icon / set / profile / spec / key boxes to pick.
+3. Click the mode button (or press its key).
+
+| Command | Does |
+|---|---|
+| `/gm` | options window |
+| `/gm 1`..`/gm 6` | activate mode N |
+| `/gm lock` | lock / unlock the bar (unlocked: shift-drag) |
+| `/gm undo` / `/gm reset` | restore the last deleted mode / bar to the middle |
+
+## ManaDock: setup
+
+Works out of the box in a group. **Shift-drag** the bar to move it.
+
+| Command | Does |
+|---|---|
+| `/md` | status + slots |
+| `/md set <n> macro <Name>` / `/md set <n> items A, B` | change a button |
+| `/md clear <n>` / `/md defaults` | empty a slot / default slots |
+| `/md always` | also show when solo |
+| `/md shout on\|off` | Innervate / OOM party messages |
+
+## PartyBuffs: setup
+
+Join a party: the sidebar shows next to your party frames. Light the buff icon next to a name to get reminders for them.
+`/pb` hides/shows it, `/pb col <buff>` adds a buff column, `/pb move` moves the reminder icons, `/pb test` previews.
+
+## MouseoverSpec
+
+Nothing to set up. `/mos` shows status, `/mos bear off` (or `resto`/`feral`) changes a rule.
 
 ## HoTTarget: setup
 

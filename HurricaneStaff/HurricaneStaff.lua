@@ -10,7 +10,10 @@
 -- /hstaff set        - wield the staff, then type this to remember it
 -- /hstaff set <item> - or give its name / shift-click its link
 -- /hstaff            - status | /hstaff spell <name> - other channel spell (default Hurricane)
-HurricaneStaffDB = HurricaneStaffDB or {}
+-- druids only: other classes get a do-nothing stub so a shared macro can't error
+local _, CLASS = UnitClass("player")
+if CLASS and CLASS ~= "DRUID" then function HurricaneStaff_Swap() end return end
+
 local DB
 local saved -- { [16] = id, [17] = id } weapons to put back
 local active = false
@@ -22,8 +25,22 @@ local function equip(id, slot)
 end
 local function itemName(id)
   if not id then return "?" end
-  local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
-  return n or ("item " .. id)
+  local n = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and GetItemInfo(id))
+  return n or ("item " .. id) -- not cached yet
+end
+local function initDB()
+  if type(HurricaneStaffDB) ~= "table" then HurricaneStaffDB = {} end
+  DB = HurricaneStaffDB
+  if type(DB.spell) ~= "string" or DB.spell == "" then DB.spell = "Hurricane" end
+  if type(DB.staff) ~= "number" then DB.staff = tonumber(DB.staff) end
+end
+local function spellKnown(name)
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, info = pcall(C_Spell.GetSpellInfo, name); return not ok or info ~= nil -- unsure = assume known
+  elseif GetSpellInfo then
+    local ok, n = pcall(GetSpellInfo, name); return not ok or n ~= nil
+  end
+  return true
 end
 local function count(id)
   return id and ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id)) or (GetItemCount and GetItemCount(id)) or 0) or 0
@@ -43,15 +60,30 @@ local function putBack(try)
   if oh then C_Timer.After(0.35, function() if GetInventoryItemID("player", 17) ~= oh then equip(oh, 17) end end) end
 end
 
+-- safety net: cancelling the ground-target cursor (or a cast that never starts) fires no stop event -> put the
+-- weapons back once we're neither targeting, casting nor channeling
+local function watch(t0)
+  if not active then return end
+  local ok, busy = pcall(function()
+    return (SpellIsTargeting and SpellIsTargeting()) or (UnitChannelInfo and UnitChannelInfo("player"))
+      or (UnitCastingInfo and UnitCastingInfo("player")) or false
+  end)
+  if not ok then busy = true end -- unreadable: leave it to the stop events
+  if GetTime() - t0 > 1 and (not busy or GetTime() - t0 > 60) then active = false; putBack(); return end
+  C_Timer.After(0.5, function() watch(t0) end)
+end
+
 function HurricaneStaff_Swap()
-  if not DB then return end
+  if not DB then initDB() end
   local staff = DB.staff
   if not staff then say("no staff set - wield it and type /hstaff set") return end
+  if not spellKnown(DB.spell) then say("you don't know " .. DB.spell .. " yet") return end
   if count(staff) == 0 then say(itemName(staff) .. " isn't in your bags") return end
   if GetInventoryItemID("player", 16) == staff then active = true return end
   if not saved then saved = { [16] = GetInventoryItemID("player", 16), [17] = GetInventoryItemID("player", 17) } end
   active = true
   equip(staff, 16)
+  local t0 = GetTime(); C_Timer.After(0.5, function() watch(t0) end)
 end
 
 local f = CreateFrame("Frame")
@@ -60,11 +92,13 @@ f:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 f:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
 f:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
 f:SetScript("OnEvent", function(_, ev, _, _, spellID)
-  if ev == "PLAYER_LOGIN" then DB = HurricaneStaffDB; DB.spell = DB.spell or "Hurricane" return end
-  if not active then return end
+  if ev == "PLAYER_LOGIN" then initDB() return end
+  if not active or not DB then return end
   local ok, name = pcall(function()
     if issecretvalue and issecretvalue(spellID) then return nil end
-    return spellID and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
+    local n = spellID and ((C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)) or (GetSpellInfo and GetSpellInfo(spellID)))
+    if issecretvalue and issecretvalue(n) then return nil end
+    return n
   end)
   if ok and name and name ~= DB.spell then return end -- some other spell
   active = false
@@ -73,13 +107,15 @@ end)
 
 SLASH_HURRICANESTAFF1 = "/hstaff"
 SlashCmdList.HURRICANESTAFF = function(msg)
+  if not DB then initDB() end
   msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
   local cmd, rest = msg:match("^(%S*)%s*(.-)$")
   cmd = (cmd or ""):lower()
   if cmd == "set" then
     local id
     if rest ~= "" then
-      id = tonumber(rest:match("item:(%d+)") or "") or (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(rest))
+      local gii = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+      id = tonumber(rest:match("item:(%d+)") or "") or (gii and gii(rest))
     else
       id = GetInventoryItemID("player", 16)
     end

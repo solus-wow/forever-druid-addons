@@ -1,0 +1,597 @@
+-- GearModes: a small bar of mode buttons (Tank / DPS / Heal / Farm ... you name them). One click on a mode:
+--   1) checks your talents against that mode's spec (Spec 1 / Spec 2): a red bar lights up - click it to switch,
+--   2) equips its ItemRack set, and
+--   3) picks its Trinketeer profile.
+-- The lit button = the mode whose ItemRack set you are actually wearing. A slim bar under the buttons lights up
+-- when your talents don't match the picked mode (click it to switch).
+-- Any class. ItemRack and Trinketeer are optional (each part is skipped if the addon isn't there).
+--   /gm         options window (add modes, pick icon / spec / ItemRack set / Trinketeer profile)
+--   /gm 1..6    activate mode N        /gm lock    lock / unlock the bar (unlocked: shift-drag to move)
+--   /gm reset   bar back to the middle Keybinds: Options > Keybindings > AddOns > GearModes
+-- DRUID TRICKS (checkbox in /gm, druids only): each mode gets a Form (Caster / Cat / Bear):
+--   - the mode's KEYBIND also shifts you into that form (Caster = cancels your form), works in combat
+--   - weapons + idol follow your form: shifting into Cat / Bear / caster puts on the main hand, off-hand and
+--     idol of the mode with that form (the picked mode first), e.g. healing staff in caster, 2H in bear
+local ADDON = ...
+local MAXM = 6
+local DB
+local say = function(m) print("|cff8fd14fGearModes|r " .. m) end
+
+local ICONS = {
+  "Ability_Racial_BearForm", "Ability_Druid_CatForm", "Spell_Nature_HealingTouch", "Spell_Nature_StarFall",
+  "Ability_Druid_TravelForm", "Ability_Warrior_DefensiveStance", "Ability_Warrior_BattleStance", "Ability_Warrior_BerserkerStance",
+  "Spell_Holy_HolyBolt", "Spell_Holy_AuraOfLight", "Spell_Holy_SealOfMight", "Spell_Shadow_ShadowWordPain",
+  "Spell_Nature_LightningShield", "Spell_Nature_MagicImmunity", "Spell_Fire_FlameBolt", "Spell_Frost_FrostBolt02",
+  "Ability_Rogue_Eviscerate", "Ability_Hunter_RunningShot", "Spell_Shadow_ShadowBolt", "INV_Shield_06",
+  "INV_Sword_27", "INV_Staff_13", "INV_Misc_Herb_19", "INV_Pick_02", "INV_Misc_Fish_02", "Ability_Mount_RidingHorse",
+  "INV_Misc_Bag_10", "INV_Misc_QuestionMark",
+  "Ability_Druid_Maul", "Ability_Druid_Rake", "Ability_Druid_Mangle2", "Spell_Nature_Regeneration", "Spell_Nature_Rejuvenation",
+  "Spell_Nature_ResistNature", "Spell_Nature_Tranquility", "Spell_Nature_ForceOfNature", "Spell_Nature_Thorns", "Spell_Arcane_StarFire",
+  "Ability_Druid_AquaticForm", "Ability_Warrior_ShieldWall", "Ability_Warrior_Sunder", "Ability_Defend", "INV_Shield_04",
+  "Spell_Holy_Heal", "Spell_Holy_FlashHeal", "Spell_Holy_Renew", "Spell_Holy_PowerWordShield", "Spell_Holy_DivineSpirit",
+  "Spell_Nature_HealingWaveGreater", "Spell_Fire_FireBolt02", "Spell_Fire_SelfDestruct", "Spell_Frost_IceStorm", "Spell_Arcane_Blast",
+  "Spell_Shadow_DeathCoil", "Spell_Shadow_SummonVoidWalker", "Ability_BackStab", "Ability_Stealth", "Ability_Hunter_AspectOfTheMonkey",
+  "Ability_Hunter_Pet_Wolf", "INV_Weapon_Bow_07", "INV_Axe_09", "INV_Mace_01", "INV_Helmet_08", "INV_Chest_Plate06", "INV_Boots_05",
+  "INV_Misc_Pelt_Wolf_01", "INV_Ore_Mithril_02", "Trade_Engraving", "Trade_Alchemy", "Trade_BlackSmithing", "INV_Misc_Gem_Pearl_06",
+  "Ability_Mount_JungleTiger", "Spell_Nature_Swiftness", "Ability_Racial_Cannibalize", "INV_Drink_07", "INV_Misc_Food_15",
+  "INV_BannerPVP_02", "Spell_Holy_PrayerOfHealing02", "Spell_Holy_SealOfWrath",
+}
+local function tex(name)
+  if type(name) == "number" then return name end
+  if type(name) ~= "string" or name == "" then return nil end
+  if name:find("\\") then return name end
+  return "Interface\\Icons\\" .. name end
+
+-- ---------- ItemRack / Trinketeer / talents ----------
+-- both are optional third-party addons: every read is type-checked, every call pcall'd
+local function rackTable()
+  local U = _G.ItemRackUser
+  return type(U) == "table" and type(U.Sets) == "table" and U.Sets or nil
+end
+local function rackSet(n) local S = n and rackTable(); local s = S and S[n]; return type(s) == "table" and s or nil end
+local function rackSets()
+  local t, S = {}, rackTable()
+  if S then
+    for n in pairs(S) do if type(n) == "string" and not n:match("^~") then t[#t + 1] = n end end
+  end
+  table.sort(t); return t
+end
+local function setIcon(n) local s = rackSet(n); return s and s.icon end
+local function setWorn(n)
+  local IR = _G.ItemRack
+  if not (rackSet(n) and type(IR) == "table" and type(IR.IsSetEquipped) == "function") then return nil end
+  local ok, r = pcall(IR.IsSetEquipped, n); return ok and r and true or false
+end
+local function trinkProfiles()
+  local T, t = _G.Trinketeer, {}
+  if type(T) == "table" and type(T.char) == "table" and type(T.char.profiles) == "table" then
+    for _, p in ipairs(T.char.profiles) do if type(p) == "table" and type(p.name) == "string" then t[#t + 1] = p.name end end
+  end
+  return t
+end
+local function trinkPick(name)
+  local T = _G.Trinketeer
+  if not (name and type(T) == "table" and type(T.char) == "table" and type(T.ProfileByName) == "function") then return end
+  local okP, p = pcall(T.ProfileByName, T, name)
+  if not okP or type(p) ~= "table" then say("Trinketeer has no profile '" .. tostring(name) .. "'"); return end
+  -- "Leave trinkets not in the list alone" would keep the OLD profile's trinkets on -> off for mode profiles
+  local fixed = false
+  if type(p.slots) == "table" then
+    for _, sc in pairs(p.slots) do if type(sc) == "table" and sc.keepForeign ~= false then sc.keepForeign = false; fixed = true end end
+  end
+  if fixed then say("turned off 'Leave trinkets not in the list alone' in Trinketeer profile " .. name .. " (so switching swaps trinkets)") end
+  if T.char.pickedProfile ~= p.id or fixed then
+    T.char.pickedProfile = p.id
+    if type(T.UpdateProfile) == "function" then pcall(T.UpdateProfile, T, GetTime(), true) end
+    if type(T.AfterSettingChange) == "function" then pcall(T.AfterSettingChange, T) end
+  end
+end
+local getSpec = GetActiveTalentGroup or (C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup)
+local setSpec = SetActiveTalentGroup or (C_SpecializationInfo and C_SpecializationInfo.SetActiveSpecGroup)
+local function curSpec() local ok, s = pcall(getSpec or function() end); return ok and type(s) == "number" and s or nil end
+
+-- ---------- bar ----------
+local bar, btns, specBar = nil, {}, nil
+local show, bindNames
+
+local function activate(i)
+  local m = DB and i and DB.modes[i]; if type(m) ~= "table" then return end
+  DB.active = i
+  local combat = InCombatLockdown() or UnitAffectingCombat("player")
+  -- never switch talents on a mode click - the red bar under the buttons lights up instead
+  local cs = curSpec()
+  local specNote = (m.spec and m.spec > 0 and cs and cs ~= m.spec) and (" - talents are Spec " .. cs .. ", click the red bar for Spec " .. m.spec) or ""
+  local IR = _G.ItemRack
+  if m.set and type(IR) == "table" and type(IR.EquipSet) == "function" then
+    if rackSet(m.set) then pcall(IR.EquipSet, m.set)
+    else say("no ItemRack set '" .. m.set .. "'") end
+  end
+  trinkPick(m.trink)
+  say(("|cffffffff%s|r%s%s"):format(m.name or ("Mode " .. i), combat and " (gear swaps after combat)" or "", specNote))
+  if show then show() end
+end
+function GearModes_Activate(i) if DB and bar then activate(tonumber(i)) end end
+
+local function iconOf(m) return tex(m.icon) or setIcon(m.set) or "Interface\\Icons\\INV_Misc_QuestionMark" end
+
+local function place()
+  bar:ClearAllPoints()
+  local p = DB.pos
+  if type(p) == "table" and type(p[1]) == "string" and type(p[2]) == "string" and tonumber(p[3]) and tonumber(p[4]) then bar:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else bar:SetPoint("CENTER", UIParent, "CENTER", 0, -200) end
+end
+
+local function buildBar()
+  bar = CreateFrame("Frame", "GearModesBar", UIParent)
+  bar:SetSize(200, 60); bar:SetMovable(true); bar:SetClampedToScreen(true); bar:EnableMouse(true)
+  bar:RegisterForDrag("LeftButton")
+  bar:SetScript("OnDragStart", function(s) if not DB.locked and IsShiftKeyDown() then s:StartMoving() end end)
+  bar:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local a, _, b, x, y = s:GetPoint(); DB.pos = { a, b, x, y } end)
+  for i = 1, MAXM do
+    local b = CreateFrame("Button", nil, bar)
+    b:SetSize(36, 36); b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", function() if not DB.locked and IsShiftKeyDown() then bar:StartMoving() end end)
+    b:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
+    b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b.frame = b:CreateTexture(nil, "OVERLAY"); b.frame:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    b.frame:SetPoint("TOPLEFT", -15, 15); b.frame:SetPoint("BOTTOMRIGHT", 15, -15)
+    b.glow = b:CreateTexture(nil, "OVERLAY", nil, 1); b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    b.glow:SetBlendMode("ADD"); b.glow:SetSize(66, 66); b.glow:SetPoint("CENTER"); b.glow:SetVertexColor(0.55, 1, 0.35)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b.lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.lbl:SetPoint("TOP", b, "BOTTOM", 0, -3)
+    b.pend = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); b.pend:SetPoint("CENTER"); b.pend:SetText("...")
+    b:SetScript("OnClick", function(_, btn) if btn == "RightButton" then GearModes_Options() else activate(i) end end)
+    b:SetScript("OnEnter", function(s)
+      local m = DB.modes[i]; if not m then return end
+      GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine(m.name or ("Mode " .. i))
+      GameTooltip:AddLine("Talents: " .. ((m.spec and m.spec > 0) and ("Spec " .. m.spec) or "any"), 1, 1, 1)
+      GameTooltip:AddLine("ItemRack set: " .. (m.set or "none"), 1, 1, 1)
+      GameTooltip:AddLine("Trinketeer: " .. (m.trink or "none"), 1, 1, 1)
+      GameTooltip:AddLine("Click = switch | right-click = options | shift-drag = move", 0.6, 0.6, 0.6)
+      GameTooltip:Show() end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    btns[i] = b
+  end
+  specBar = CreateFrame("Button", nil, bar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  specBar:SetHeight(14)
+  if specBar.SetBackdrop then
+    specBar:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+    specBar:SetBackdropColor(0.6, 0.15, 0.1, 0.9)
+  end
+  specBar.t = specBar:CreateFontString(nil, "OVERLAY"); specBar.t:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE"); specBar.t:SetPoint("CENTER")
+  specBar:SetScript("OnClick", function(s)
+    if not s.want then return end
+    if InCombatLockdown() or UnitAffectingCombat("player") then say("can't change talents in combat"); return end
+    if not setSpec then say("this client can't switch talents from an addon"); return end
+    pcall(setSpec, s.want); say("switching to Spec " .. s.want)
+  end)
+  place()
+end
+
+show = function()
+  if not bar or not DB then return end
+  local n = #DB.modes
+  if n == 0 then bar:Hide(); return end
+  bar:Show()
+  local W, G = 36, 12
+  bar:SetSize(n * W + (n - 1) * G, 36 + 14 + 22)
+  local worn
+  for i = 1, MAXM do
+    local b, m = btns[i], DB.modes[i]
+    if m then
+      b:ClearAllPoints(); b:SetPoint("TOPLEFT", (i - 1) * (W + G), 0); b:Show()
+      b.icon:SetTexture(iconOf(m)); b.lbl:SetText(m.name or ("Mode " .. i))
+      local w = setWorn(m.set)
+      if w == nil then w = (DB.active == i) end -- no set: lit = last picked
+      if w and not worn then worn = i end
+    else b:Hide() end
+  end
+  for i = 1, n do
+    local b = btns[i]
+    local lit = (worn == i)
+    b.icon:SetDesaturated(not lit); b:SetAlpha(lit and 1 or 0.6); b.glow:SetShown(lit)
+    b.pend:SetShown(DB.active == i and not lit)
+  end
+  -- talents vs the picked mode
+  local m = DB.active and DB.modes[DB.active]
+  local cs = curSpec()
+  local want = m and m.spec and m.spec > 0 and cs and cs ~= m.spec and m.spec or nil
+  specBar.want = want
+  specBar:ClearAllPoints(); specBar:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -36 - 18); specBar:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -36 - 18)
+  if want then specBar.t:SetText("Talents: click for Spec " .. want); specBar:Show() else specBar:Hide() end
+end
+
+-- ---------- popup picker ----------
+-- openPicker(anchor, title, entries, onPick, grid): entries = { {text=, icon=, value=, tip=, current=}, ... }
+local picker
+local function openPicker(anchor, title, entries, onPick, grid)
+  if not picker then
+    picker = CreateFrame("Frame", "GearModesPicker", UIParent, "BasicFrameTemplateWithInset")
+    picker:SetFrameStrata("FULLSCREEN_DIALOG"); picker:SetToplevel(true); picker:EnableMouse(true)
+    picker.title = picker:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); picker.title:SetPoint("TOP", 0, -5)
+    picker.items = {}
+    tinsert(UISpecialFrames, "GearModesPicker")
+  end
+  for _, it in ipairs(picker.items) do it:Hide() end
+  picker.title:SetText(title)
+  local COLS = grid and 9 or 1
+  local W = grid and 38 or 220
+  local H = grid and 38 or 24
+  for n, e in ipairs(entries) do
+    local it = picker.items[n]
+    if not it then
+      it = CreateFrame("Button", nil, picker)
+      it.sel = it:CreateTexture(nil, "BACKGROUND"); it.sel:SetAllPoints(); it.sel:SetColorTexture(0.3, 0.8, 0.3, 0.35)
+      it.ic = it:CreateTexture(nil, "ARTWORK"); it.tx = it:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      it:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+      picker.items[n] = it
+    end
+    it:SetSize(W - 2, H - 2)
+    local col, row = (n - 1) % COLS, math.floor((n - 1) / COLS)
+    it:ClearAllPoints(); it:SetPoint("TOPLEFT", 12 + col * W, -30 - row * H)
+    it.ic:ClearAllPoints(); it.tx:ClearAllPoints()
+    if grid then it.ic:SetPoint("TOPLEFT", 2, -2); it.ic:SetPoint("BOTTOMRIGHT", -2, 2); it.tx:SetText("")
+    else
+      it.ic:SetSize(20, 20); it.ic:SetPoint("LEFT", 2, 0)
+      it.tx:SetPoint("LEFT", e.icon and 26 or 6, 0); it.tx:SetWidth(W - 34); it.tx:SetJustifyH("LEFT"); it.tx:SetText(e.text or "")
+    end
+    it.ic:SetTexture(e.icon); it.ic:SetShown(e.icon ~= nil); it.ic:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    it.sel:SetShown(e.current and true or false)
+    it:SetScript("OnClick", function() picker:Hide(); onPick(e.value, e) end)
+    it:SetScript("OnEnter", function(s) if e.tip or grid then GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:AddLine(e.tip or e.text or "", 1, 1, 1, true); GameTooltip:Show() end end)
+    it:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    it:Show()
+  end
+  local rows = math.max(1, math.ceil(#entries / COLS))
+  picker:SetSize(24 + COLS * W, 44 + rows * H)
+  picker:ClearAllPoints(); picker:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2); picker:SetClampedToScreen(true)
+  picker:Show(); picker:Raise()
+end
+
+-- keybind capture: click the Key button, press a key (with
+-- shift/ctrl/alt), Esc cancels, right-click clears. Saved as a normal WoW binding (same as Keybindings > AddOns).
+local capture
+local function bindText(i) local k = GetBindingKey("GEARMODES_" .. i); return k and GetBindingText(k, "KEY_") or "Set key" end
+local function startCapture(i, btn, done)
+  if InCombatLockdown() then say("can't change keys in combat"); return end
+  if not capture then
+    capture = CreateFrame("Frame", nil, UIParent); capture:SetAllPoints(UIParent); capture:EnableKeyboard(true)
+    if capture.SetPropagateKeyboardInput then capture:SetPropagateKeyboardInput(false) end
+    capture:SetFrameStrata("FULLSCREEN_DIALOG")
+  end
+  btn:SetText("|cffffd200press a key|r")
+  capture:Show()
+  capture:SetScript("OnKeyDown", function(self, key)
+    if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" or key == "LMETA" or key == "RMETA" then return end
+    self:Hide(); self:SetScript("OnKeyDown", nil)
+    if key == "ESCAPE" then done() return end
+    if InCombatLockdown() then say("can't change keys in combat"); done() return end
+    local combo = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
+    for _, k in ipairs({ GetBindingKey("GEARMODES_" .. i) }) do SetBinding(k) end
+    local old = GetBindingAction(combo)
+    SetBinding(combo, "GEARMODES_" .. i)
+    SaveBindings(GetCurrentBindingSet())
+    say(("%s -> %s%s"):format(GetBindingText(combo, "KEY_"), (DB.modes[i] and DB.modes[i].name) or ("Mode " .. i),
+      (old and old ~= "" and old ~= "GEARMODES_" .. i) and (" (was bound to " .. old .. ")") or ""))
+    done()
+  end)
+end
+local function clearBind(i)
+  if InCombatLockdown() then return end
+  for _, k in ipairs({ GetBindingKey("GEARMODES_" .. i) }) do SetBinding(k) end
+  SaveBindings(GetCurrentBindingSet())
+end
+
+-- ---------- options window ----------
+local opt
+local function cycle(list, cur, dir, allowNone)
+  local all = {}
+  if allowNone then all[1] = false end
+  for _, v in ipairs(list) do all[#all + 1] = v end
+  if #all == 0 then return nil end
+  local idx = 1
+  for k, v in ipairs(all) do if v == (cur or false) then idx = k end end
+  idx = ((idx - 1 + dir) % #all) + 1
+  return all[idx] or nil
+end
+
+local function buildOptions()
+  opt = CreateFrame("Frame", "GearModesOptions", UIParent, "BasicFrameTemplateWithInset")
+  opt:SetSize(720, 90 + MAXM * 44); opt:SetPoint("CENTER"); opt:SetMovable(true); opt:EnableMouse(true)
+  opt:RegisterForDrag("LeftButton"); opt:SetScript("OnDragStart", opt.StartMoving); opt:SetScript("OnDragStop", opt.StopMovingOrSizing)
+  opt:SetFrameStrata("DIALOG"); opt:SetToplevel(true)
+  tinsert(UISpecialFrames, "GearModesOptions")
+  opt.title = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); opt.title:SetPoint("TOP", 0, -5); opt.title:SetText("GearModes")
+  local hdr = { { "Icon", 16 }, { "Name", 66 }, { "Talents", 182 }, { "ItemRack set", 256 }, { "Trinketeer profile", 390 }, { "Key", 524 }, { "Form", 610 } }
+  for _, h in ipairs(hdr) do
+    local f = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); f:SetPoint("TOPLEFT", h[2], -32); f:SetText(h[1])
+  end
+  opt.rows = {}
+  local function mkBtn(parent, w, x)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"); b:SetSize(w, 22); b:SetPoint("LEFT", x, 0)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); return b
+  end
+  for i = 1, MAXM do
+    local r = CreateFrame("Frame", nil, opt); r:SetSize(700, 40); r:SetPoint("TOPLEFT", 10, -46 - (i - 1) * 44)
+    r.icon = CreateFrame("Button", nil, r); r.icon:SetSize(34, 34); r.icon:SetPoint("LEFT", 4, 0)
+    r.icon.t = r.icon:CreateTexture(nil, "ARTWORK"); r.icon.t:SetAllPoints()
+    r.icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.icon:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+      GameTooltip:AddLine("Click: pick an icon"); GameTooltip:AddLine("Shift-click: type an icon name (e.g. Ability_Racial_BearForm)", 1, 1, 1)
+      GameTooltip:Show() end)
+    r.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.name = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.name:SetSize(110, 22); r.name:SetPoint("LEFT", 56, 0); r.name:SetAutoFocus(false)
+    r.name:SetMaxLetters(14)
+    r.spec = mkBtn(r, 70, 172); r.set = mkBtn(r, 130, 246); r.trink = mkBtn(r, 130, 380); r.key = mkBtn(r, 82, 514)
+    r.form = mkBtn(r, 70, 600)
+    r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton"); r.del:SetSize(26, 26); r.del:SetPoint("LEFT", 672, 0)
+    r.iconBox = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.iconBox:SetSize(200, 22); r.iconBox:SetPoint("LEFT", 56, 0)
+    r.iconBox:SetAutoFocus(true); r.iconBox:Hide()
+    opt.rows[i] = r
+  end
+  opt.add = CreateFrame("Button", nil, opt, "UIPanelButtonTemplate"); opt.add:SetSize(110, 22); opt.add:SetPoint("BOTTOMLEFT", 14, 12)
+  opt.add:SetText("+ Add mode")
+  opt.lock = CreateFrame("Button", nil, opt, "UIPanelButtonTemplate"); opt.lock:SetSize(110, 22); opt.lock:SetPoint("LEFT", opt.add, "RIGHT", 8, 0)
+  opt.druid = CreateFrame("CheckButton", nil, opt, "UICheckButtonTemplate"); opt.druid:SetSize(24, 24)
+  opt.druid:SetPoint("LEFT", opt.lock, "RIGHT", 12, 0)
+  opt.druid.t = opt.druid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); opt.druid.t:SetPoint("LEFT", opt.druid, "RIGHT", 2, 0)
+  opt.druid.t:SetText("Druid tricks (form keys + form weapons)")
+  opt.druid:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP")
+    GameTooltip:AddLine("Druid tricks"); GameTooltip:AddLine("Each mode gets a Form. Its keybind also shifts you into that form,", 1, 1, 1)
+    GameTooltip:AddLine("and your weapons + idol follow your form (from the mode with that form).", 1, 1, 1); GameTooltip:Show() end)
+  opt.druid:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  opt.hint = opt:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); opt.hint:SetPoint("BOTTOMRIGHT", -14, 16)
+  opt.hint:SetText("Click a button to pick from a list. Key: click, then press a key (right-click clears).")
+end
+
+local function refreshOptions()
+  if not opt or not opt:IsShown() then return end
+  local sets, profs = rackSets(), trinkProfiles()
+  for i = 1, MAXM do
+    local r, m = opt.rows[i], DB.modes[i]
+    if m then
+      r:Show(); r.iconBox:Hide(); r.name:Show()
+      r.icon.t:SetTexture(iconOf(m))
+      r.icon:SetScript("OnClick", function(_, btn)
+        if IsShiftKeyDown() then
+          r.name:Hide(); r.iconBox:SetText(type(m.icon) == "string" and m.icon or ""); r.iconBox:Show()
+          r.iconBox:SetScript("OnEnterPressed", function(s) local v = strtrim(s:GetText()); m.icon = (v ~= "") and v or nil; refreshOptions(); show() end)
+          r.iconBox:SetScript("OnEscapePressed", function() refreshOptions() end)
+          return
+        end
+        local list, seen = {}, {}
+        list[1] = { icon = tex(setIcon(m.set)) or "Interface\\Icons\\INV_Misc_QuestionMark", value = false, tip = "Use the ItemRack set's icon", current = m.icon == nil }
+        for _, n in ipairs(rackSets()) do
+          local si = setIcon(n)
+          if si and not seen[si] then seen[si] = true; list[#list + 1] = { icon = tex(si), value = si, tip = "ItemRack set: " .. n, current = m.icon == si } end
+        end
+        for _, n in ipairs(ICONS) do if not seen[n] then seen[n] = true; list[#list + 1] = { icon = tex(n), value = n, tip = n, current = m.icon == n } end end
+        openPicker(r.icon, "Icon for " .. (m.name or "mode"), list, function(v) m.icon = v or nil; refreshOptions(); show() end, true)
+      end)
+
+      r.name:SetText(m.name or "")
+      r.name:SetScript("OnTextChanged", function(s, user) if user then m.name = s:GetText(); show(); bindNames() end end)
+      r.name:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+      r.spec:SetText((m.spec and m.spec > 0) and ("Spec " .. m.spec) or "Any")
+      r.spec:SetScript("OnClick", function(s)
+        openPicker(s, "Talents", {
+          { text = "Any", value = 0, current = (m.spec or 0) == 0, tip = "Don't check talents for this mode" },
+          { text = "Spec 1", value = 1, current = m.spec == 1, tip = "Primary talents" .. (curSpec() == 1 and " (active now)" or "") },
+          { text = "Spec 2", value = 2, current = m.spec == 2, tip = "Secondary talents" .. (curSpec() == 2 and " (active now)" or "") },
+        }, function(v) m.spec = v; refreshOptions(); show() end)
+      end)
+
+      r.set:SetText(m.set or (#sets > 0 and "none" or "no ItemRack sets")); r.set:SetEnabled(#sets > 0)
+      r.set:SetScript("OnClick", function(s)
+        local list = { { text = "none", value = false, current = m.set == nil } }
+        for _, n in ipairs(sets) do list[#list + 1] = { text = n, icon = tex(setIcon(n)), value = n, current = m.set == n } end
+        openPicker(s, "ItemRack set", list, function(v) m.set = v or nil; refreshOptions(); show() end)
+      end)
+
+      r.trink:SetText(m.trink or (#profs > 0 and "none" or "no Trinketeer")); r.trink:SetEnabled(#profs > 0)
+      r.trink:SetScript("OnClick", function(s)
+        local list = { { text = "none", value = false, current = m.trink == nil } }
+        for _, n in ipairs(profs) do list[#list + 1] = { text = n, icon = "Interface\\Icons\\INV_Jewelry_Talisman_07", value = n, current = m.trink == n } end
+        openPicker(s, "Trinketeer profile", list, function(v) m.trink = v or nil; refreshOptions() end)
+      end)
+      r.key:SetText(bindText(i))
+      r.key:SetScript("OnClick", function(s, b)
+        if b == "RightButton" then clearBind(i); refreshOptions(); if GearModes_DruidRefresh then GearModes_DruidRefresh() end return end
+        startCapture(i, s, function() refreshOptions(); if GearModes_DruidRefresh then GearModes_DruidRefresh() end end)
+      end)
+      r.key:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine("Keybind for this mode", 1, 1, 1)
+        GameTooltip:AddLine("Click, then press a key (shift / ctrl / alt combos work). Esc cancels, right-click clears.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
+      r.key:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+      local FORMS = { "Caster", "Cat", "Bear" }
+      r.form:SetShown((DB.druid and select(2, UnitClass("player")) == "DRUID") and true or false)
+      r.form:SetText(m.form or "none")
+      r.form:SetScript("OnClick", function(s)
+        local FI = { Caster = "Spell_Nature_HealingTouch", Cat = "Ability_Druid_CatForm", Bear = "Ability_Racial_BearForm" }
+        local list = { { text = "none", value = false, current = m.form == nil } }
+        for _, n in ipairs(FORMS) do list[#list + 1] = { text = n, icon = tex(FI[n]), value = n, current = m.form == n } end
+        openPicker(s, "Form (keybind shifts into it)", list, function(v) m.form = v or nil; refreshOptions(); if GearModes_DruidRefresh then GearModes_DruidRefresh() end end)
+      end)
+
+      -- X deletes the mode at once; /gm undo brings the last deleted mode back
+      local nt = r.del.GetNormalTexture and r.del:GetNormalTexture(); if nt then nt:SetVertexColor(1, 1, 1) end; r.del.armed = nil
+      r.del:SetScript("OnClick", function(s)
+        DB.lastDeleted = { pos = i, mode = table.remove(DB.modes, i) }
+        if DB.active == i then DB.active = nil elseif DB.active and DB.active > i then DB.active = DB.active - 1 end
+        say("deleted '" .. (DB.lastDeleted.mode.name or "mode") .. "' - /gm undo brings it back")
+        refreshOptions(); show(); bindNames()
+      end)
+      r.del:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:AddLine("Delete this mode", 1, 1, 1)
+        GameTooltip:AddLine("/gm undo restores it.", 0.8, 0.8, 0.8); GameTooltip:Show() end)
+      r.del:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    else r:Hide() end
+  end
+  opt.add:SetEnabled(#DB.modes < MAXM)
+  opt.add:SetScript("OnClick", function()
+    local n = #DB.modes + 1
+    DB.modes[n] = { name = "Mode " .. n, spec = 0 }
+    refreshOptions(); show()
+  end)
+  opt.lock:SetText(DB.locked and "Unlock bar" or "Lock bar")
+  opt.lock:SetScript("OnClick", function() DB.locked = not DB.locked; refreshOptions() end)
+  local isDruid = select(2, UnitClass("player")) == "DRUID"
+  opt.druid:SetShown(isDruid)
+  opt.druid:SetChecked(DB.druid and true or false)
+  opt.druid:SetScript("OnClick", function(s) DB.druid = s:GetChecked() and true or nil; refreshOptions()
+    if GearModes_DruidRefresh then GearModes_DruidRefresh() end end)
+end
+
+function GearModes_Options()
+  if not DB then return end -- before ADDON_LOADED
+  if not opt then buildOptions() end
+  if opt:IsShown() then opt:Hide() else opt:Show(); refreshOptions() end
+end
+
+-- ---------- events ----------
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("ADDON_LOADED")
+ev:SetScript("OnEvent", function(_, e, arg)
+  if e == "ADDON_LOADED" then
+    if arg ~= ADDON then return end
+    if type(GearModesDB) ~= "table" then GearModesDB = {} end
+    DB = GearModesDB
+    -- saved data from older versions / hand edits: keep only well-formed modes
+    local clean = {}
+    if type(DB.modes) == "table" then
+      for _, m in ipairs(DB.modes) do
+        if type(m) == "table" and #clean < MAXM then
+          m.spec = tonumber(m.spec) or 0
+          if type(m.name) ~= "string" then m.name = nil end
+          if type(m.set) ~= "string" then m.set = nil end
+          if type(m.trink) ~= "string" then m.trink = nil end
+          if m.form ~= "Caster" and m.form ~= "Cat" and m.form ~= "Bear" then m.form = nil end
+          clean[#clean + 1] = m
+        end
+      end
+    end
+    DB.modes = clean
+    if type(DB.active) ~= "number" or not DB.modes[DB.active] then DB.active = nil end
+    if type(DB.lastDeleted) ~= "table" or type(DB.lastDeleted.mode) ~= "table" or type(DB.lastDeleted.pos) ~= "number" then DB.lastDeleted = nil end
+    buildBar(); bindNames()
+    for _, x in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED",
+      "PLAYER_TALENT_UPDATE", "PLAYER_REGEN_ENABLED" }) do pcall(ev.RegisterEvent, ev, x) end
+    C_Timer.NewTicker(1, function() if bar and bar:IsShown() then show() end end) -- ItemRack swaps land over a moment
+    return
+  end
+  C_Timer.After(0.3, show)
+  if e == "PLAYER_ENTERING_WORLD" and #DB.modes == 0 and not DB.hinted then
+    DB.hinted = true; say("type /gm to set up your modes")
+  end
+end)
+
+BINDING_HEADER_GEARMODES = "GearModes"
+for i = 1, MAXM do _G["BINDING_NAME_GEARMODES_" .. i] = "Mode " .. i end
+bindNames = function() for i = 1, MAXM do local m = DB and DB.modes[i]; _G["BINDING_NAME_GEARMODES_" .. i] = "Mode " .. i .. ((m and m.name) and (": " .. m.name) or "") end end
+
+SLASH_GEARMODES1 = "/gm"; SLASH_GEARMODES2 = "/gearmodes"
+SlashCmdList.GEARMODES = function(msg)
+  if not DB or not bar then say("still loading - try again in a moment"); return end
+  msg = strtrim((msg or ""):lower())
+  local n = tonumber(msg)
+  if n then activate(n)
+  elseif msg == "lock" then DB.locked = not DB.locked; say(DB.locked and "bar locked" or "bar unlocked (shift-drag to move)")
+  elseif msg == "reset" then DB.pos = nil; place()
+  elseif msg == "undo" then
+    local d = DB.lastDeleted
+    if d and #DB.modes < MAXM then table.insert(DB.modes, math.min(d.pos, #DB.modes + 1), d.mode); DB.lastDeleted = nil; say("restored '" .. (d.mode.name or "mode") .. "'"); show(); refreshOptions(); bindNames()
+    else say("nothing to undo") end
+  else GearModes_Options() end
+end
+
+-- ======================================================================================================
+-- DRUID TRICKS (DB.druid, druids only)
+-- ======================================================================================================
+if select(2, UnitClass("player")) == "DRUID" then
+  local FORMSPELL = { Cat = { "Cat Form" }, Bear = { "Dire Bear Form", "Bear Form" } }
+  local function known(names)
+    for _, n in ipairs(names or {}) do
+      local name, id
+      if C_Spell and C_Spell.GetSpellInfo then
+        local ok, info = pcall(C_Spell.GetSpellInfo, n)
+        if ok and type(info) == "table" then name, id = info.name, info.spellID end
+      elseif GetSpellInfo then
+        local ok, nm, _, _, _, _, _, sid = pcall(GetSpellInfo, n)
+        if ok then name, id = nm, sid end
+      end
+      if name and id and (not IsPlayerSpell or IsPlayerSpell(id)) then return name end
+    end
+  end
+  local function formMacro(m)
+    if not (DB and DB.druid and m and m.form) then return "" end
+    if m.form == "Caster" then return "/dismount [mounted]\n/cancelform [form]" end
+    local sp = known(FORMSPELL[m.form])
+    return sp and ("/dismount [mounted]\n/cast !" .. sp) or ""
+  end
+
+  -- keys: a hidden secure button per mode; keys bound to 'Mode N' click it (PreClick = gear, click = form)
+  local owner, keyBtn = CreateFrame("Frame"), {}
+  local function setupKeys()
+    if InCombatLockdown() then owner.pending = true; return end
+    owner.pending = nil
+    ClearOverrideBindings(owner)
+    for i = 1, MAXM do
+      local b = keyBtn[i]
+      if not b then
+        b = CreateFrame("Button", "GearModesKey" .. i, UIParent, "SecureActionButtonTemplate")
+        b:RegisterForClicks("AnyDown"); b:SetAttribute("type", "macro")
+        b:SetScript("PreClick", function(_, _, down) if down and DB then activate(i) end end)
+        keyBtn[i] = b
+      end
+      b:SetAttribute("macrotext", formMacro(DB and DB.modes[i]))
+      if DB and DB.druid and DB.modes[i] then
+        for _, k in ipairs({ GetBindingKey("GEARMODES_" .. i) }) do SetOverrideBindingClick(owner, true, k, b:GetName(), "LeftButton") end
+      end
+    end
+  end
+
+  -- form weapons: main hand / off-hand / idol (16, 17, 18) from the mode whose Form matches your form
+  local function curForm()
+    local id = GetShapeshiftFormID and GetShapeshiftFormID()
+    if id == 1 then return "Cat" elseif id == 5 or id == 8 then return "Bear" end
+    return "Caster" -- caster, travel, aquatic, moonkin
+  end
+  local function itemId(v) return type(v) == "string" and tonumber(v:match("^(%d+)")) or (type(v) == "number" and v > 0 and v) or nil end
+  local function owned(id)
+    if not id then return false end
+    local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id)) or (GetItemCount and GetItemCount(id)) or 0
+    return n > 0
+  end
+  local function busy()
+    if CursorHasItem and CursorHasItem() then return true end
+    for i = 16, 18 do if IsInventoryItemLocked(i) then return true end end
+    local IR = _G.ItemRack
+    if type(IR) ~= "table" then return false end
+    return (IR.SetSwapping or (type(IR.SetsWaiting) == "table" and #IR.SetsWaiting > 0)) and true or false
+  end
+  local function equip(id, slot) local f = (C_Item and C_Item.EquipItemByName) or EquipItemByName; if f then pcall(f, id, slot) end end
+  local function swapWeapons()
+    if not (DB and DB.druid) or UnitIsDeadOrGhost("player") or IsMounted() or UnitOnTaxi("player") then return end
+    if busy() then return end
+    local f, pick = curForm(), nil
+    local a = DB.active and DB.modes[DB.active]
+    if a and a.form == f then pick = a else for _, m in ipairs(DB.modes) do if m.form == f then pick = m; break end end end
+    local S = pick and rackSet(pick.set)
+    if not (S and type(S.equip) == "table") then return end
+    local mh, oh, idol = itemId(S.equip[16]), itemId(S.equip[17]), itemId(S.equip[18])
+    if owned(mh) and GetInventoryItemID("player", 16) ~= mh then equip(mh, 16) end
+    if owned(idol) and GetInventoryItemID("player", 18) ~= idol then equip(idol, 18) end
+    if owned(oh) and GetInventoryItemID("player", 17) ~= oh then C_Timer.After(0.35, function() equip(oh, 17) end) end
+  end
+  local function weaponsSoon() for _, d in ipairs({ 0.05, 0.6, 1.5, 3 }) do C_Timer.After(d, swapWeapons) end end
+
+  function GearModes_DruidRefresh() setupKeys(); weaponsSoon() end
+
+  owner:RegisterEvent("PLAYER_LOGIN"); owner:RegisterEvent("PLAYER_REGEN_ENABLED"); owner:RegisterEvent("SPELLS_CHANGED")
+  owner:RegisterEvent("UPDATE_BINDINGS"); owner:RegisterEvent("UPDATE_SHAPESHIFT_FORM"); owner:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+  owner:SetScript("OnEvent", function(_, e)
+    if e == "UPDATE_SHAPESHIFT_FORM" or e == "PLAYER_MOUNT_DISPLAY_CHANGED" then weaponsSoon(); return end
+    if e == "PLAYER_REGEN_ENABLED" and not owner.pending then return end
+    if e == "UPDATE_BINDINGS" and GetTime() - (owner.last or 0) < 1 then return end -- our own override binds fire it too
+    C_Timer.After(0.2, function() owner.last = GetTime(); setupKeys() end)
+  end)
+end

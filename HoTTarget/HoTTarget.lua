@@ -3,20 +3,27 @@
 -- timer (no aura reads -> nothing secret in combat). Durations = HoTWatch's learned ones (Rejuv 15 / Regrowth 27) or defaults.
 -- When a HoT runs out (= Bloom fires) the icon flashes 'BLOOM - recast' + a soft sound. Shift-drag to move.
 -- /hott test | move | reset | sound | name <npc>
-HoTTargetDB = HoTTargetDB or {}
+-- druids only: other classes get a do-nothing stub so a shared macro can't error
+local ADDON = ...
+local _, CLASS = UnitClass("player")
+if CLASS and CLASS ~= "DRUID" then function HoTTarget_Mark() end return end
 local DB
 local SPELLS = { "Rejuvenation", "Regrowth" }
 local DEF = { Rejuvenation = 15, Regrowth = 27 }
 -- fixed icon files (spell info isn't loaded yet when the addon loads -> '?' icons)
 local ICON = { Rejuvenation = "Interface\\Icons\\Spell_Nature_Rejuvenation", Regrowth = "Interface\\Icons\\Spell_Nature_ResistNature" }
-local function dur(sp) return (HoTWatchDB and HoTWatchDB.dur and HoTWatchDB.dur[sp]) or DEF[sp] end
+local function dur(sp)
+  local H = _G.HoTWatchDB -- optional: durations learned by a separate HoT tracker
+  local d = type(H) == "table" and type(H.dur) == "table" and tonumber(H.dur[sp])
+  return (d and d > 0 and d) or DEF[sp]
+end
 local function say(m) print("|cff33ff99HoTTarget|r " .. m) end
 
 local F = CreateFrame("Frame", "HoTTargetFrame", UIParent)
 F:SetSize(150, 90); F:SetMovable(true); F:EnableMouse(false); F:SetClampedToScreen(true); F:Hide()
 F:RegisterForDrag("LeftButton")
 F:SetScript("OnDragStart", function(s) if IsShiftKeyDown() then s:StartMoving() end end)
-F:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local p, _, rp, x, y = s:GetPoint(); DB.pos = { p, rp, x, y } end)
+F:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local p, _, rp, x, y = s:GetPoint(); if DB then DB.pos = { p, rp, x, y } end end)
 local title = F:CreateFontString(nil, "OVERLAY", "GameFontNormal"); title:SetPoint("BOTTOM", F, "TOP", 0, 2)
 
 local icons = {}
@@ -32,26 +39,37 @@ for i, sp in ipairs(SPELLS) do
 end
 
 local expires, mark, bloomAt = {}, nil, {}
-function HoTTarget_Mark(sp) mark = { sp = sp, t = GetTime() } end   -- called by the macros
+function HoTTarget_Mark(sp) if DB and type(sp) == "string" then mark = { sp = sp, t = GetTime() } end end   -- called by the macros
 
 local function show() F:Show() end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED"); ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED"); ev:RegisterEvent("PLAYER_DEAD")
 ev:SetScript("OnEvent", function(_, e, a1, _, spellID)
-  if e == "ADDON_LOADED" and a1 == "HoTTarget" then
-    DB = HoTTargetDB; DB.name = DB.name or "Ala'ro"
-    local p = DB.pos or { "CENTER", "CENTER", 0, -170 }
+  if e == "ADDON_LOADED" and a1 == ADDON then
+    if type(HoTTargetDB) ~= "table" then HoTTargetDB = {} end
+    DB = HoTTargetDB
+    if type(DB.name) ~= "string" or DB.name == "" then DB.name = "Ala'ro" end
+    local p = DB.pos
+    if not (type(p) == "table" and type(p[1]) == "string" and type(p[2]) == "string" and tonumber(p[3]) and tonumber(p[4])) then
+      p = { "CENTER", "CENTER", 0, -170 }; DB.pos = nil
+    end
     F:SetPoint(p[1], UIParent, p[2], p[3], p[4]); title:SetText(DB.name)
     C_Timer.After(3, function()
+      if not (C_Spell and C_Spell.GetSpellInfo) then return end -- keep the fixed icon files
       for sp, b in pairs(icons) do
         local ok, info = pcall(C_Spell.GetSpellInfo, sp)
-        if ok and info and info.iconID then b.tex:SetTexture(info.iconID) end
+        if ok and type(info) == "table" and info.iconID then b.tex:SetTexture(info.iconID) end
       end
     end)
-  elseif e == "UNIT_SPELLCAST_SUCCEEDED" and mark then
-    local ok, nm = pcall(function() return C_Spell.GetSpellName(spellID) end)
-    if ok and nm == mark.sp and GetTime() - mark.t < 2.5 then
+  elseif e == "UNIT_SPELLCAST_SUCCEEDED" and mark and DB then
+    local ok, nm = pcall(function()
+      if issecretvalue and issecretvalue(spellID) then return nil end
+      local n = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)) or (GetSpellInfo and GetSpellInfo(spellID))
+      if issecretvalue and issecretvalue(n) then return nil end
+      return n
+    end)
+    if ok and nm and nm == mark.sp and DEF[nm] and GetTime() - mark.t < 2.5 then
       expires[nm] = GetTime() + dur(nm); bloomAt[nm] = nil; mark = nil; show()
     end
   elseif e == "PLAYER_DEAD" then wipe(expires)
@@ -73,7 +91,7 @@ F:SetScript("OnUpdate", function(_, el)
     elseif x then
       -- just ran out: Bloom went off -> flash for 4s
       expires[sp] = nil; bloomAt[sp] = now
-      if DB.sound ~= false then PlaySound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 or 12867, "Master") end
+      if DB and DB.sound ~= false and PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867, "Master") end
     end
     if not expires[sp] then
       local bt = bloomAt[sp]
@@ -91,6 +109,7 @@ end)
 
 SLASH_HOTTARGET1 = "/hott"
 SlashCmdList.HOTTARGET = function(m)
+  if not DB then say("still loading - try again in a moment"); return end
   local cmd, rest = (m or ""):match("^(%S*)%s*(.-)$")
   if cmd == "test" then
     F.test = not F.test; F:EnableMouse(F.test); F:Show()

@@ -1,0 +1,5 @@
+## Interface: 16001, 11509
+## Title: ManaDock
+## Notes: Your mana bar under the party/raid frames + one-click Innervate, mana potion/drink, rune and mana-trinket buttons. /md
+## SavedVariablesPerCharacter: ManaDockDB
+ManaDock.lua

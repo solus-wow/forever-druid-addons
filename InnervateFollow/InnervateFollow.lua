@@ -6,18 +6,33 @@
 -- UnitPowerPercent + a C_CurveUtil step curve -> SetAlpha (same trick as EnhanceQoL). No numbers are compared.
 --   /if set [Name]   follow your target / Name      /if pct 20   threshold
 --   /if test         flash for 5s (shift-drag the bar to move)     /if on | off | reset
-InnervateFollowDB = InnervateFollowDB or {}
 local SPELL = "Innervate"
-local function DB() InnervateFollowDB = InnervateFollowDB or {}; return InnervateFollowDB end
+local IS_DRUID = select(2, UnitClass("player")) == "DRUID"   -- other classes: the addon stays hidden and idle
+local function DB() if type(InnervateFollowDB) ~= "table" then InnervateFollowDB = {} end; return InnervateFollowDB end
 local function say(m) print("|cff66ddffInnervate Follow|r: " .. m) end
 local function secret(v) return issecretvalue and v ~= nil and issecretvalue(v) end
+local function knowsInnervate()
+  if IsPlayerSpell and IsPlayerSpell(29166) then return true end
+  if C_Spell and C_Spell.GetSpellInfo then return C_Spell.GetSpellInfo(SPELL) ~= nil end
+  return GetSpellInfo and GetSpellInfo(SPELL) ~= nil or false
+end
+local function spellCD()   -- startTime, duration (may be secret) or nil
+  if C_Spell and C_Spell.GetSpellCooldown then
+    local ok, info = pcall(C_Spell.GetSpellCooldown, SPELL)
+    if ok and info then return info.startTime, info.duration end
+  elseif GetSpellCooldown then
+    local ok, st, du = pcall(GetSpellCooldown, SPELL)
+    if ok then return st, du end
+  end
+end
 
 -- layout : [ partner mana bar ][Innervate]; button glows + pulses while their mana < threshold
 local anchor = CreateFrame("Frame", "InnervateFollowAnchor", UIParent)
 anchor:SetSize(206, 36); anchor:SetMovable(true); anchor:SetClampedToScreen(true); anchor:EnableMouse(true)
 anchor:RegisterForDrag("LeftButton")
 anchor:SetScript("OnDragStart", function(s) if IsShiftKeyDown() and not InCombatLockdown() then s:StartMoving() end end)
-anchor:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local p, _, rp, x, y = s:GetPoint(); DB().pos = { p, rp, x, y } end)
+anchor:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local p, _, rp, x, y = s:GetPoint(); if p then DB().pos = { p, rp, x, y } end end)
+if not IS_DRUID and not InCombatLockdown() then anchor:Hide() end
 
 local bar = CreateFrame("StatusBar", nil, anchor)
 bar:SetSize(160, 18); bar:SetPoint("LEFT", anchor, "LEFT", 4, -4)
@@ -35,7 +50,7 @@ b:SetSize(32, 32); b:SetPoint("LEFT", bar, "RIGHT", 8, 2)
 b:RegisterForClicks("AnyUp", "AnyDown")
 b:SetAttribute("type", "spell"); b:SetAttribute("spell", SPELL)
 b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-b.icon:SetTexture((C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(SPELL)) or 136048)
+b.icon:SetTexture((C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(SPELL)) or (GetSpellTexture and GetSpellTexture(SPELL)) or 136048)
 local fr = b:CreateTexture(nil, "OVERLAY"); fr:SetTexture("Interface\\Buttons\\UI-Quickslot2"); fr:SetSize(56, 56); fr:SetPoint("CENTER", 0, -1)
 b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
 b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate"); b.cd:SetAllPoints()
@@ -68,7 +83,7 @@ local function refreshPanel()
     if UnitExists(u) then
       local nm = GetUnitName(u, true)
       local _, cls = UnitClass(u)
-      if nm and not secret(nm) and cls and MANACLASS[cls] then
+      if nm and not secret(nm) and cls and not secret(cls) and MANACLASS[cls] then
         list[#list + 1] = { u = u, n = nm, c = cls, pr = MANACLASS[cls] }
       end
     end
@@ -119,10 +134,14 @@ anchor:SetWidth(232)
 local curve
 local function makeCurve()
   if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
-  curve = C_CurveUtil.CreateCurve()
-  if Enum and Enum.LuaCurveType then curve:SetType(Enum.LuaCurveType.Step) end
-  curve:AddPoint(0, 1)                                   -- under the threshold: fully visible
-  curve:AddPoint((DB().pct or 20) / 100, 0)              -- at/above: invisible
+  local ok, c = pcall(function()
+    local c = C_CurveUtil.CreateCurve()
+    if Enum and Enum.LuaCurveType and c.SetType then c:SetType(Enum.LuaCurveType.Step) end
+    c:AddPoint(0, 1)                                   -- under the threshold: fully visible
+    c:AddPoint((tonumber(DB().pct) or 20) / 100, 0)    -- at/above: invisible
+    return c
+  end)
+  curve = ok and c or nil
   return curve
 end
 
@@ -130,6 +149,12 @@ end
 local unit
 function findUnit()
   local want = DB().partner; unit = nil
+  if type(want) ~= "string" then want = nil; DB().partner = nil end
+  -- not a druid / Innervate not learned yet: stay hidden
+  if not IS_DRUID or not knowsInnervate() then
+    if not InCombatLockdown() then b:SetAttribute("unit", nil); anchor:Hide() end
+    return
+  end
   if not want then
     b.name:SetText("|cff999999pick who to follow ->|r")
     if not InCombatLockdown() then b:SetAttribute("unit", nil); if IsInGroup() then anchor:Show() else anchor:Hide() end end
@@ -153,11 +178,8 @@ end
 local testUntil = 0
 local MANA = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
 local function onCD()   -- true/false when readable, nil when secret
-  if not (C_Spell and C_Spell.GetSpellCooldown) then return nil end
-  local ok, info = pcall(C_Spell.GetSpellCooldown, SPELL)
-  if not ok or not info then return nil end
-  local st, du = info.startTime, info.duration
-  if secret(st) or secret(du) then return nil end
+  local st, du = spellCD()
+  if st == nil or du == nil or secret(st) or secret(du) then return nil end
   return st > 0 and du > 1.6 and (st + du - GetTime()) > 0
 end
 local function tick()
@@ -172,14 +194,14 @@ local function tick()
   -- "now / max" (secret-safe: values go straight into SetFormattedText); fall back to "now" alone, then blank
   if not ((okN and okM and pcall(bar.text.SetFormattedText, bar.text, "%s / %s", now, max))
        or (okN and pcall(bar.text.SetFormattedText, bar.text, "%s", now))) then bar.text:SetText("") end
-  local a
+  local a, have   -- 'have' flag: never compare the (possibly secret) curve result itself
   if UnitPowerPercent and curve then
-    local ok, v = pcall(UnitPowerPercent, unit, MANA, false, curve); if ok then a = v end
+    local ok, v = pcall(UnitPowerPercent, unit, MANA, false, curve); if ok then a, have = v, true end
   end
-  if a == nil and okN and okM and not secret(now) and not secret(max) and max > 0 then
-    a = (now / max < (DB().pct or 20) / 100) and 1 or 0
+  if not have and okN and okM and not secret(now) and not secret(max) and type(max) == "number" and max > 0 then
+    a, have = (now / max < (tonumber(DB().pct) or 20) / 100) and 1 or 0, true
   end
-  if a ~= nil then pcall(glowHolder.SetAlpha, glowHolder, a); pcall(bar.low.SetAlpha, bar.low, a) end
+  if have then pcall(glowHolder.SetAlpha, glowHolder, a); pcall(bar.low.SetAlpha, bar.low, a) end
   local c = onCD()
   if c == true then glowHolder:Hide() else glowHolder:Show() end   -- only flash when Innervate is ready
 end
@@ -187,24 +209,47 @@ local function cooldown()
   if C_Spell and C_Spell.GetSpellCooldownDuration and b.cd.SetCooldownFromDurationObject then
     local ok, d = pcall(C_Spell.GetSpellCooldownDuration, SPELL)
     if ok and d then pcall(b.cd.SetCooldownFromDurationObject, b.cd, d) end
+  else   -- older API: plain numbers (skip if secret)
+    local st, du = spellCD()
+    if st ~= nil and du ~= nil and not secret(st) and not secret(du) then pcall(b.cd.SetCooldown, b.cd, st, du) end
   end
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "SPELL_UPDATE_COOLDOWN" }) do ev:RegisterEvent(e) end
+-- position (the bar holds a secure button -> only out of combat; a /reload in combat waits for combat end)
+local placed = false
+local function placeAnchor()
+  if InCombatLockdown() then return end
+  placed = true
+  local p = DB().pos
+  anchor:ClearAllPoints()
+  if type(p) == "table" and type(p[1]) == "string" and type(p[2]) == "string"
+    and pcall(anchor.SetPoint, anchor, p[1], UIParent, p[2], tonumber(p[3]) or 0, tonumber(p[4]) or 0) then return end
+  anchor:ClearAllPoints(); anchor:SetPoint("CENTER", 0, -120)
+end
+for _, e in ipairs({ "PLAYER_LOGIN", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "SPELL_UPDATE_COOLDOWN", "SPELLS_CHANGED" }) do ev:RegisterEvent(e) end
 ev:SetScript("OnEvent", function(_, e)
+  if not IS_DRUID then  -- nothing to do for other classes
+    ev:UnregisterAllEvents()
+    if not InCombatLockdown() then anchor:Hide() end
+    return
+  end
   if e == "PLAYER_LOGIN" then
-    local p = DB().pos
-    anchor:ClearAllPoints()
-    if p then anchor:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else anchor:SetPoint("CENTER", 0, -120) end
+    placeAnchor()
     makeCurve(); findUnit(); setPanel(DB().panel); C_Timer.NewTicker(0.2, tick)
   elseif e == "SPELL_UPDATE_COOLDOWN" then cooldown()
-  else if not InCombatLockdown() then findUnit(); refreshPanel() end end
+  else
+    if not InCombatLockdown() then
+      if not placed then placeAnchor() end
+      findUnit(); refreshPanel()
+    end
+  end
 end)
 
 SLASH_INNERVATEFOLLOW1 = "/if"; SLASH_INNERVATEFOLLOW2 = "/innervatefollow"
 SlashCmdList.INNERVATEFOLLOW = function(msg)
-  local cmd, rest = (msg or ""):match("^(%S*)%s*(.-)$"); cmd = cmd:lower()
+  if not IS_DRUID then say("Innervate is a druid spell - nothing to do on this character.") return end
+  local cmd, rest = (msg or ""):match("^(%S*)%s*(.-)$"); cmd = (cmd or ""):lower(); rest = rest or ""
   if InCombatLockdown() and (cmd == "set" or cmd == "reset") then say("out of combat only.") return end
   if cmd == "set" then
     local n = rest ~= "" and rest or (UnitIsPlayer("target") and GetUnitName("target", true))
@@ -214,12 +259,12 @@ SlashCmdList.INNERVATEFOLLOW = function(msg)
   elseif cmd == "pct" then
     local n = tonumber(rest); if not n then say("/if pct 20") return end
     DB().pct = math.max(1, math.min(99, n)); makeCurve(); say("threshold " .. DB().pct .. "%.")
-  elseif cmd == "test" then testUntil = GetTime() + 5; anchor:Show(); say("showing the glow for 5s - shift-drag the bar to move it (out of combat).")
+  elseif cmd == "test" then testUntil = GetTime() + 5; if not InCombatLockdown() then anchor:Show() end; say("showing the glow for 5s - shift-drag the bar to move it (out of combat).")
   elseif cmd == "off" then DB().off = true; say("off.")
   elseif cmd == "on" then DB().off = nil; say("on.")
   elseif cmd == "reset" then DB().pos = nil; anchor:ClearAllPoints(); anchor:SetPoint("CENTER", 0, -120); say("position reset.")
   else
     say(string.format("partner %s%s, threshold %d%%, %s.  /if set | pct N | test | on | off | reset",
-      DB().partner or "none", (DB().partner and not unit) and " (not in group)" or "", DB().pct or 20, DB().off and "OFF" or "ON"))
+      tostring(DB().partner or "none"), (DB().partner and not unit) and " (not in group)" or "", tonumber(DB().pct) or 20, DB().off and "OFF" or "ON"))
   end
 end

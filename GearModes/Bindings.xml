@@ -1,0 +1,8 @@
+<Bindings>
+  <Binding name="GEARMODES_1" category="ADDONS">GearModes_Activate(1)</Binding>
+  <Binding name="GEARMODES_2" category="ADDONS">GearModes_Activate(2)</Binding>
+  <Binding name="GEARMODES_3" category="ADDONS">GearModes_Activate(3)</Binding>
+  <Binding name="GEARMODES_4" category="ADDONS">GearModes_Activate(4)</Binding>
+  <Binding name="GEARMODES_5" category="ADDONS">GearModes_Activate(5)</Binding>
+  <Binding name="GEARMODES_6" category="ADDONS">GearModes_Activate(6)</Binding>
+</Bindings>
