@@ -1,6 +1,7 @@
 -- ManaDock: a mana bar under your party/raid frames (where your eyes are while healing) with a row of
 -- click buttons next to it. Each button is either a MACRO (by name, edit it in game) or an ITEM LIST
--- (first one you own is used, e.g. Demonic Rune before Dark Rune).
+-- (first one you own is used, e.g. Demonic Rune before Dark Rune). Adaptive: Innervate only for druids, the trinket
+-- button only when an equipped trinket gives mana, the racial only for Skyborne; hidden buttons leave no gap.
 --   /md                       status + slots
 --   /md set <n> macro <Name>  slot n runs your macro <Name>
 --   /md set <n> items A, B    slot n uses the first owned of A, B (item names)
@@ -20,8 +21,8 @@ local DEFAULTS = {
   IS_DRUID and { kind = "macro", macro = "MD Innervate" } or { kind = "none" },  -- self Innervate (made for you)
   { kind = "macro", macro = "ManaPot" },  -- drink out of combat, mana potion in combat (made for you)
   { kind = "items", items = { "Demonic Rune", "Dark Rune" } },  -- Demonic first: soulbound
-  { kind = "items", items = { "Mindtap Talisman" } },  -- on-use mana trinket (shown only while equipped)
-  { kind = "none" },  -- free: /md set 5 macro <Name> or /md set 5 items A, B
+  { kind = "manatrinket" },  -- whichever EQUIPPED trinket has a 'Use:' that gives mana (Mindtap etc.); hidden if none
+  { kind = "racial" },  -- Skyborne 'Read Ley Line' if you know it; hidden for everyone else
 }
 
 local function say(m) print("|cff4fa3ffManaDock|r " .. m) end
@@ -190,6 +191,29 @@ local function firstOwned(list)
   return name, (itemInstant(name)), 0  -- id nil if not cached yet; GET_ITEM_INFO_RECEIVED refreshes
 end
 
+-- equipped trinket whose 'Use:' line gives mana (Mindtap Talisman, Second Wind, ...)
+local function manaTrinket()
+  for _, slot in ipairs({ 13, 14 }) do
+    local id = GetInventoryItemID("player", slot)
+    if id and C_TooltipInfo and C_TooltipInfo.GetItemByID then
+      local ok, d = pcall(C_TooltipInfo.GetItemByID, id)
+      if ok and d and type(d.lines) == "table" then
+        for _, l in ipairs(d.lines) do
+          local t = l.leftText
+          if safe(t) and type(t) == "string" and t:find("^Use:") and t:lower():find("mana") then return id end
+        end
+      end
+    end
+  end
+end
+-- Skyborne racial (Forever): Read Ley Line - only if this character knows it
+local function racialSpell()
+  for _, nm in ipairs({ "Read Ley Line", "Read Leyline" }) do
+    local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(nm)
+    local sid = info and info.spellID
+    if sid and (not IsPlayerSpell or IsPlayerSpell(sid)) then return info.name end
+  end
+end
 local function setupButtons()
   if InCombatLockdown() or not DB then return end
   for i, b in ipairs(buttons) do
@@ -229,9 +253,27 @@ local function setupButtons()
       -- trinkets (Mindtap) only show while EQUIPPED (a click on one in bags would equip it)
       local loc = id and select(4, itemInstant(id))
       if loc == "INVTYPE_TRINKET" and not isEquipped(id) then b:Hide() else b:Show() end
+    elseif s and s.kind == "manatrinket" then
+      local id = manaTrinket()
+      if id then
+        b:SetAttribute("type", "item"); b:SetAttribute("item", "item:" .. id); b.itemID = id
+        b.icon:SetTexture(itemIcon(id) or 134400); b:Show()
+      else b:Hide() end
+    elseif s and s.kind == "racial" then
+      local nm = racialSpell()
+      if nm then
+        b:SetAttribute("type", "spell"); b:SetAttribute("spell", nm); b.label = nm
+        local tx = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(nm)) or (GetSpellTexture and GetSpellTexture(nm))
+        b.icon:SetTexture(tx or 134400); b:Show()
+      else b:Hide() end
     else
       b:Hide()
     end
+  end
+  -- adaptive layout: visible buttons sit side by side, no gaps for hidden ones
+  local x = 0
+  for _, b in ipairs(buttons) do
+    if b:IsShown() then b:ClearAllPoints(); b:SetPoint("LEFT", anchor, "RIGHT", 10 + x * (BTN + GAP), 0); x = x + 1 end
   end
 end
 
@@ -349,6 +391,12 @@ ev:SetScript("OnEvent", function(_, e, arg, ...)
     if type(ManaDockDB) ~= "table" then ManaDockDB = {} end
     DB = ManaDockDB
     if type(DB.slots) ~= "table" then DB.slots = CopyTable(DEFAULTS) end
+    if not DB.adaptV then   -- adaptive slots: Mindtap-only slot -> any mana trinket, empty slot 5 -> racial
+      DB.adaptV = 1
+      local s4, s5 = DB.slots[4], DB.slots[5]
+      if type(s4) == "table" and s4.kind == "items" and type(s4.items) == "table" and #s4.items == 1 and s4.items[1] == "Mindtap Talisman" then DB.slots[4] = { kind = "manatrinket" } end
+      if type(s5) ~= "table" or s5.kind == "none" then DB.slots[5] = { kind = "racial" } end
+    end
     if type(DB.cd) ~= "table" then DB.cd = {} end
     if DB.mtDrop and not tonumber(DB.mtDrop) then DB.mtDrop = nil end
     ev:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -381,8 +429,8 @@ SlashCmdList.MANADOCK = function(msg)
     if kind == "macro" then DB.slots[n] = { kind = "macro", macro = strtrim(arg) }
     elseif kind == "items" then
       local list = {}
-      for it in arg:gmatch("[^,]+") do
-        it = strtrim(it); local linkName = it:match("%[(.-)%]"); list[#list + 1] = linkName or it
+      for raw in arg:gmatch("[^,]+") do
+        local it = strtrim(raw); local linkName = it:match("%[(.-)%]"); list[#list + 1] = linkName or it
       end
       DB.slots[n] = { kind = "items", items = list }
     else say("kind must be macro or items"); return end
@@ -401,7 +449,8 @@ SlashCmdList.MANADOCK = function(msg)
       local s = type(DB.slots[i]) == "table" and DB.slots[i] or {}
       local items = {}
       if type(s.items) == "table" then for _, it in ipairs(s.items) do items[#items + 1] = tostring(it) end end
-      local d = s.kind == "macro" and ("macro " .. tostring(s.macro)) or s.kind == "items" and ("items " .. table.concat(items, ", ")) or "empty"
+      local d = s.kind == "macro" and ("macro " .. tostring(s.macro)) or s.kind == "items" and ("items " .. table.concat(items, ", "))
+        or s.kind == "manatrinket" and "auto: equipped mana trinket" or s.kind == "racial" and "auto: Skyborne Read Ley Line" or "empty"
       say(("  %d: %s"):format(i, d))
     end
   end
@@ -547,8 +596,8 @@ local function stepCurve(th)
   return ok and c or nil
 end
 
--- Dec 19 (user: the glow never really worked): out of combat mana is readable -> compare plain numbers (no
--- curve); in combat (secret mana) fall back to the curve. /md glow prints what each button sees.
+-- Glow only IN COMBAT (you never pot out of combat). In combat mana is secret -> step curve on UnitPowerPercent.
+-- /md glow prints what each button sees (out of combat it shows the math it would use).
 local glowDebug
 local function glowTick()
   local max = readMax()
@@ -562,9 +611,9 @@ local function glowTick()
     if need and max and need >= max then why = "restores more than your max mana"; need = nil end
     if not need or not max then
       b.glow:Hide()
-    elseif plain then
+    elseif plain then   -- out of combat: never glow (nobody pots out of combat) - the debug line still shows the math
       local on = (max - curM) >= need
-      b.glow:SetAlpha(1); b.glow:SetShown(on); why = ("missing %d, restores %d -> %s"):format(max - curM, need, on and "GLOW" or "no")
+      b.glow:Hide(); why = ("out of combat (no glow) - missing %d, restores %d -> %s in combat"):format(max - curM, need, on and "would glow" or "wouldn't glow")
     elseif UnitPowerPercent then
       local th = math.floor((max - need) / max * 100 + 0.5) / 100
       if th ~= b.glowTh then b.glowTh = th; b.glowCurve = stepCurve(th + 0.001) end
