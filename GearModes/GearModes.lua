@@ -4,6 +4,7 @@
 --   3) picks its Trinketeer profile.
 -- The lit button = the mode whose ItemRack set you are actually wearing. A slim bar under the buttons lights up
 -- when your talents don't match the picked mode (click it to switch).
+-- GROUP column (All / Solo / Party): a Solo mode swaps in by itself when you go solo, out when you join a group.
 -- OFF-SPEC WARNING: big red text when the gear you wear is a mode for your other talent spec (toggle in /gm).
 -- Any class. ItemRack and Trinketeer are optional (each part is skipped if the addon isn't there).
 --   /gm         options window (add modes, pick icon / spec / ItemRack set / Trinketeer profile)
@@ -136,6 +137,37 @@ local function activate(i)
 end
 function GearModes_Activate(i) if DB and bar then activate(tonumber(i)) end end
 
+-- ---------- Group column: All / Solo / Party ----------
+-- Switches only when your group state CHANGES (and once at login if the mode doesn't fit): joining a group while
+-- a Solo mode is on -> its partner (a Party or All mode with the same Talents + Form); going solo while a mode with
+-- a Solo partner is on -> that Solo mode. Your own clicks are never overridden in between.
+local function grouped() return (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) or false end
+local function partnerFor(i, solo)
+  local m = DB.modes[i]; if not m then return end
+  local function same(mm) return (mm.spec or 0) == (m.spec or 0) and mm.form == m.form end
+  for j, mm in ipairs(DB.modes) do
+    if j ~= i and same(mm) and mm.group == (solo and "solo" or "party") then return j end
+  end
+  if not solo then for j, mm in ipairs(DB.modes) do if j ~= i and same(mm) and not mm.group then return j end end end
+end
+local groupPend, wasGrouped
+local function groupCheck(login)
+  if not DB or not bar then return end
+  local g = grouped()
+  local changed = (wasGrouped ~= nil and g ~= wasGrouped) or groupPend
+  wasGrouped = g
+  if not (changed or login) then return end
+  if InCombatLockdown() or UnitAffectingCombat("player") then groupPend = true; return end
+  groupPend = false
+  local i = DB.active; local m = i and DB.modes[i]; if not m then return end
+  local j
+  if g and m.group == "solo" then j = partnerFor(i, false)
+  elseif not g and m.group == "party" then j = partnerFor(i, true)
+  elseif not g and changed and m.group ~= "solo" then j = partnerFor(i, true) end -- just left a group
+  if j then say(g and "joined a group -" or "solo -"); activate(j) end
+end
+
+
 local function iconOf(m) return tex(m.icon) or setIcon(m.set) or "Interface\\Icons\\INV_Misc_QuestionMark" end
 
 local function place()
@@ -152,7 +184,7 @@ local function buildBar()
   bar:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); local a, _, b, x, y = s:GetPoint(); DB.pos = { a, b, x, y } end)
   for i = 1, MAXM do
     local b = CreateFrame("Button", nil, bar)
-    b:SetSize(36, 36); b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); b:RegisterForDrag("LeftButton")
+    b:SetSize(34, 34); b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); b:RegisterForDrag("LeftButton")
     b:SetScript("OnDragStart", function() if not DB.locked and IsShiftKeyDown() then bar:StartMoving() end end)
     b:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
     b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
@@ -161,7 +193,7 @@ local function buildBar()
     b.glow = b:CreateTexture(nil, "OVERLAY", nil, 1); b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
     b.glow:SetBlendMode("ADD"); b.glow:SetSize(66, 66); b.glow:SetPoint("CENTER"); b.glow:SetVertexColor(0.55, 1, 0.35)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    b.lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.lbl:SetPoint("TOP", b, "BOTTOM", 0, -3)
+    b.lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.lbl:SetPoint("TOP", b, "BOTTOM", 0, -3); b.lbl:SetWidth(40); b.lbl:SetWordWrap(false)
     b.pend = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); b.pend:SetPoint("CENTER"); b.pend:SetText("...")
     b:SetScript("OnClick", function(_, btn) if btn == "RightButton" then GearModes_Options() else activate(i) end end)
     b:SetScript("OnEnter", function(s)
@@ -241,7 +273,7 @@ show = function()
   local n = #DB.modes
   if n == 0 then bar:Hide(); return end
   bar:Show()
-  local W, G = 36, 12
+  local W, G = 34, 6 -- same spacing as DruidSpecMode
   bar:SetSize(n * W + (n - 1) * G, 36 + 14 + 22)
   local worn
   for i = 1, MAXM do
@@ -366,12 +398,12 @@ end
 
 local function buildOptions()
   opt = CreateFrame("Frame", "GearModesOptions", UIParent, "BasicFrameTemplateWithInset")
-  opt:SetSize(720, 90 + MAXM * 44); opt:SetPoint("CENTER"); opt:SetMovable(true); opt:EnableMouse(true)
+  opt:SetSize(800, 90 + MAXM * 44); opt:SetPoint("CENTER"); opt:SetMovable(true); opt:EnableMouse(true)
   opt:RegisterForDrag("LeftButton"); opt:SetScript("OnDragStart", opt.StartMoving); opt:SetScript("OnDragStop", opt.StopMovingOrSizing)
   opt:SetFrameStrata("DIALOG"); opt:SetToplevel(true)
   tinsert(UISpecialFrames, "GearModesOptions")
   opt.title = opt:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); opt.title:SetPoint("TOP", 0, -5); opt.title:SetText("GearModes")
-  local hdr = { { "Icon", 16 }, { "Name", 66 }, { "Talents", 182 }, { "ItemRack set", 256 }, { "Trinketeer profile", 390 }, { "Key", 524 }, { "Form", 610 } }
+  local hdr = { { "Icon", 16 }, { "Name", 66 }, { "Talents", 182 }, { "ItemRack set", 256 }, { "Trinketeer profile", 390 }, { "Key", 524 }, { "Form", 610 }, { "Group", 690 } }
   for _, h in ipairs(hdr) do
     local f = opt:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); f:SetPoint("TOPLEFT", h[2], -32); f:SetText(h[1])
   end
@@ -381,7 +413,7 @@ local function buildOptions()
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp"); return b
   end
   for i = 1, MAXM do
-    local r = CreateFrame("Frame", nil, opt); r:SetSize(700, 40); r:SetPoint("TOPLEFT", 10, -46 - (i - 1) * 44)
+    local r = CreateFrame("Frame", nil, opt); r:SetSize(780, 40); r:SetPoint("TOPLEFT", 10, -46 - (i - 1) * 44)
     r.icon = CreateFrame("Button", nil, r); r.icon:SetSize(34, 34); r.icon:SetPoint("LEFT", 4, 0)
     r.icon.t = r.icon:CreateTexture(nil, "ARTWORK"); r.icon.t:SetAllPoints()
     r.icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -392,8 +424,8 @@ local function buildOptions()
     r.name = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.name:SetSize(110, 22); r.name:SetPoint("LEFT", 56, 0); r.name:SetAutoFocus(false)
     r.name:SetMaxLetters(14)
     r.spec = mkBtn(r, 70, 172); r.set = mkBtn(r, 130, 246); r.trink = mkBtn(r, 130, 380); r.key = mkBtn(r, 82, 514)
-    r.form = mkBtn(r, 70, 600)
-    r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton"); r.del:SetSize(26, 26); r.del:SetPoint("LEFT", 672, 0)
+    r.form = mkBtn(r, 70, 600); r.group = mkBtn(r, 70, 680)
+    r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton"); r.del:SetSize(26, 26); r.del:SetPoint("LEFT", 752, 0)
     r.iconBox = CreateFrame("EditBox", nil, r, "InputBoxTemplate"); r.iconBox:SetSize(200, 22); r.iconBox:SetPoint("LEFT", 56, 0)
     r.iconBox:SetAutoFocus(true); r.iconBox:Hide()
     opt.rows[i] = r
@@ -489,6 +521,19 @@ local function refreshOptions()
         openPicker(s, "Form (keybind shifts into it)", list, function(v) m.form = v or nil; refreshOptions(); if GearModes_DruidRefresh then GearModes_DruidRefresh() end end)
       end)
 
+      local GN = { solo = "Solo", party = "Party" }
+      r.group:SetText(GN[m.group] or "All")
+      r.group:SetScript("OnClick", function(s)
+        openPicker(s, "Use this mode when", {
+          { text = "All", value = false, current = m.group == nil, tip = "Solo and in groups" },
+          { text = "Solo", value = "solo", current = m.group == "solo", tip = "Going solo switches to this mode (from the mode with the same Talents + Form); joining a group switches away" },
+          { text = "Party", value = "party", current = m.group == "party", tip = "Joining a group switches to this mode from its Solo partner" },
+        }, function(v) m.group = v or nil; refreshOptions() end)
+      end)
+      r.group:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:AddLine("Solo / Party / All", 1, 1, 1)
+        GameTooltip:AddLine("A Solo mode swaps in by itself when you go solo and out when you join a group - paired with the mode that has the same Talents + Form.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
+      r.group:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
       -- X deletes the mode at once; /gm undo brings the last deleted mode back
       local nt = r.del.GetNormalTexture and r.del:GetNormalTexture(); if nt then nt:SetVertexColor(1, 1, 1) end; r.del.armed = nil
       r.del:SetScript("OnClick", function(s)
@@ -543,6 +588,7 @@ ev:SetScript("OnEvent", function(_, e, arg)
           if type(m.set) ~= "string" then m.set = nil end
           if type(m.trink) ~= "string" then m.trink = nil end
           if m.form ~= "Caster" and m.form ~= "Cat" and m.form ~= "Bear" then m.form = nil end
+          if m.group ~= "solo" and m.group ~= "party" then m.group = nil end
           clean[#clean + 1] = m
         end
       end
@@ -552,11 +598,14 @@ ev:SetScript("OnEvent", function(_, e, arg)
     if type(DB.lastDeleted) ~= "table" or type(DB.lastDeleted.mode) ~= "table" or type(DB.lastDeleted.pos) ~= "number" then DB.lastDeleted = nil end
     buildBar(); bindNames()
     for _, x in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED",
-      "PLAYER_TALENT_UPDATE", "PLAYER_REGEN_ENABLED" }) do pcall(ev.RegisterEvent, ev, x) end
+      "PLAYER_TALENT_UPDATE", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, x) end
     C_Timer.NewTicker(1, function() if bar and bar:IsShown() then show() end end) -- ItemRack swaps land over a moment
     return
   end
   C_Timer.After(0.3, show)
+  if e == "GROUP_ROSTER_UPDATE" then C_Timer.After(0.5, function() groupCheck() end)
+  elseif e == "PLAYER_ENTERING_WORLD" then C_Timer.After(2, function() groupCheck(wasGrouped == nil) end)
+  elseif e == "PLAYER_REGEN_ENABLED" and groupPend then groupCheck() end
   if e == "PLAYER_ENTERING_WORLD" and #DB.modes == 0 and not DB.hinted then
     DB.hinted = true; say("type /gm to set up your modes")
   end

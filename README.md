@@ -37,6 +37,7 @@ One button per role: Tank / DPS / Heal / Farm, you name them.
 - The lit button = the set you're actually wearing
 - A red bar warns when your **talents don't match** the mode (click it to switch spec)
 - Big red **GEAR IS OFF-SPEC** warning when the gear you're wearing belongs to your other talent spec (click it to fix; toggle in `/gm`)
+- **Solo / Party / All** per mode: a Solo mode (e.g. a farming set) swaps in by itself when you go solo and back out when you join a group
 - Options window (`/gm`): icon, name, spec, set, profile and a **keybind** per mode
 - Druids: tick *Druid tricks* and each mode's key also shifts you into Cat / Bear / Caster, and your weapon + idol follow your form
 
