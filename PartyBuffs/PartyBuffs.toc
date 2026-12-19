@@ -1,9 +1,0 @@
-## Interface: 16001, 11509
-## Title: PartyBuffs
-## Notes: Assign buffs to party members; a clickable icon shows when an assigned buff is missing or about to expire.
-## Version: 1.0
-## SavedVariablesPerCharacter: PartyBuffsDB
-
-PartyBuffs.lua
-Mana.lua
-Sidebar.lua
