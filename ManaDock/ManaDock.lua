@@ -644,17 +644,22 @@ C_Timer.NewTicker(2, function() if DB then glowTick(); if not InCombatLockdown()
 -- ---------- party shouts ----------
 -- 1) Self-Innervate -> party/raid: "Innervating myself - full mana regen for 20s"
 -- 2) OOM call: in combat, in a group, every mana button is on a cooldown of at least DB.shout.min (30s) and your mana
---    is low (DB.shout.pct, 25%; if the game hides your mana in combat it goes by the cooldowns alone) ->
---    "OOM - no mana for 1m 45s (Major Mana Potion)". Once per dry spell (resets when a button is ready or combat ends).
+--    is under DB.shout.pct (10%; if the game hides your mana in combat it goes by the cooldowns alone) ->
+--    "{player} is totally OOM - either kill the thing or run". Once per dry spell (resets when a button is ready or combat ends).
 -- /md shout on|off | /md shout min <sec> | /md shout pct <n> | /md shout innervate <text> | /md shout oom <text>
---   placeholders in the OOM text: {time} {item}; /md shout test = print both to yourself
-local SH_DEF = { on = true, min = 30, pct = 25,
+--   placeholders in the OOM text: {player} {time} {item}; /md shout test = print both to yourself
+local SH_DEF = { on = true, min = 30, pct = 10,
   innervate = "Innervating myself - full mana regen for 20s",
-  oom = "OOM - no mana for {time} ({item})" }
+  oom = "{player} is totally OOM - either kill the thing or run" }
 local function sh()
   if not DB then return SH_DEF end
   if type(DB.shout) ~= "table" then DB.shout = {} end
   for k, v in pairs(SH_DEF) do if type(DB.shout[k]) ~= type(v) then DB.shout[k] = v end end  -- nil or wrong-type saves
+  if not DB.shout.v2 then   -- Dec 19: new defaults (10%, "totally OOM" line) replace the old untouched ones
+    DB.shout.v2 = true
+    if DB.shout.pct == 25 then DB.shout.pct = 10 end
+    if DB.shout.oom == "OOM - no mana for {time} ({item})" then DB.shout.oom = SH_DEF.oom end
+  end
   return DB.shout
 end
 local function chan()
@@ -721,7 +726,7 @@ local function oomCheck()
   dry = true
   if not safe(name) then name = nil end
   local okM, msg = pcall(function()  -- function replacements: no '%' surprises from item names / custom text
-    return (c.oom:gsub("{time}", function() return fmtTime(left) end):gsub("{item}", function() return name or "?" end))
+    return (c.oom:gsub("{time}", function() return fmtTime(left) end):gsub("{item}", function() return name or "?" end):gsub("{player}", function() return UnitName("player") or "I" end))
   end)
   if okM then shout(msg) end
 end
