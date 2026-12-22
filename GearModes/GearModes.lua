@@ -20,6 +20,9 @@ local ADDON = ...
 local MAXM = 6
 local DB
 local say = function(m) print("|cff8fd14fGearModes|r " .. m) end
+-- Dec 20 (user): GEAR LOCK = side padlock button; while on GearModes changes nothing (no sets, trinket profiles,
+-- weapons, fixes, off-spec warning, mouseover setting, druid key forms) - more or less the addon switched off.
+local function gearLocked() return DB and DB.gearLock and true or false end
 
 local ICONS = {
   "Ability_Racial_BearForm", "Ability_Druid_CatForm", "Spell_Nature_HealingTouch", "Spell_Nature_StarFall",
@@ -127,7 +130,7 @@ local setSpec = SetActiveTalentGroup or (C_SpecializationInfo and C_Specializati
 local function curSpec() local ok, s = pcall(getSpec or function() end); return ok and type(s) == "number" and s or nil end
 
 -- ---------- bar ----------
-local bar, btns, specBar, soloBtn = nil, {}, nil, nil
+local bar, btns, specBar, soloBtn, lockBtn = nil, {}, nil, nil, nil
 local show, bindNames
 
 -- SOLO/PARTY SPLIT: a mode with "split" has a Party config (its normal set + profile) and a Solo config.
@@ -151,6 +154,7 @@ end
 local layerTimer
 -- in combat armor can't change (ItemRack queues it), but weapons + idol can: put them on right away
 local function weaponsNow(sets)
+  if gearLocked() then return end
   local E = {}
   for _, n in ipairs(sets) do
     local st = rackSet(n)
@@ -170,6 +174,7 @@ end
 -- Trinkets are left to Trinketeer; weapons/idol to the Druid form rule when that's on.
 local fixTimer
 local function fillGear(sets, tries)
+  if gearLocked() then return end
   if InCombatLockdown() or UnitAffectingCombat("player") then return end
   local want = {}
   for _, n in ipairs(sets) do
@@ -191,6 +196,7 @@ local function fillGear(sets, tries)
 end
 local function activate(i)
   local m = DB and i and DB.modes[i]; if type(m) ~= "table" then return end
+  if gearLocked() then say("gear is LOCKED - click the padlock (or /gm gearlock) to unlock"); return end
   DB.active = i
   local combat = InCombatLockdown() or UnitAffectingCombat("player")
   -- never switch talents on a mode click - the red bar under the buttons lights up instead
@@ -212,12 +218,25 @@ local function activate(i)
   -- Dec 19 (user: "if I hit a button to load a gear spec, load the spec"): a click puts on THIS mode's weapons too;
   -- the Druid form rule only kicks in when you actually change form afterwards (never right after a click)
   weaponsNow(c.sets)
+  if GearModes_FormWant then GearModes_FormWant(nil) end -- a click wins over a pending form-weapon retry
   if GearModes_Mouseover then GearModes_Mouseover() end
   say(("|cffffffff%s|r%s%s%s"):format(m.name or ("Mode " .. i), c.solo and " |cff66ff66(solo)|r" or "",
     combat and " (gear swaps after combat)" or "", specNote))
   if show then show() end
 end
 function GearModes_Activate(i) if DB and bar then activate(tonumber(i)) end end
+function GearModes_ToggleLock()
+  if not DB then return end
+  DB.gearLock = (not DB.gearLock) or nil
+  if DB.gearLock then
+    if layerTimer then layerTimer:Cancel(); layerTimer = nil end
+    if fixTimer then fixTimer:Cancel(); fixTimer = nil end
+  end
+  say(DB.gearLock and "gear |cffff5555LOCKED|r - nothing will swap until you unlock" or "gear |cff66ff66unlocked|r")
+  if GearModes_DruidRefresh then GearModes_DruidRefresh() end
+  if not DB.gearLock and GearModes_Mouseover then GearModes_Mouseover() end
+  if show then show() end
+end
 
 -- ---------- Mouseover Cast (folded in from MouseoverSpec) ----------
 -- Per-mode checkbox: CVar enableMouseoverCast follows the mode you're in. With the Druid box ticked, your FORM
@@ -225,7 +244,7 @@ function GearModes_Activate(i) if DB and bar then activate(tonumber(i)) end end
 -- GearModes leaves the setting alone. Retries after combat if the game blocks it.
 local MO_CVAR = "enableMouseoverCast"
 function GearModes_ManagesMouseover()
-  if not DB then return false end
+  if not DB or DB.gearLock then return false end
   for _, m in ipairs(DB.modes) do if m.mo then return true end end
   return false
 end
@@ -341,6 +360,19 @@ local function buildBar()
     GameTooltip:AddLine("On: modes with a solo/party split use their Solo gear - even in a group.", 1, 1, 1, true)
     GameTooltip:AddLine("Joining a group turns it off, leaving turns it on; click to override any time.", 0.8, 0.8, 0.8, true); GameTooltip:Show() end)
   soloBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  lockBtn = CreateFrame("Button", nil, bar)
+  lockBtn:SetSize(16, 34)
+  lockBtn.bg = lockBtn:CreateTexture(nil, "BACKGROUND"); lockBtn.bg:SetAllPoints(); lockBtn.bg:SetColorTexture(0, 0, 0, 0.55)
+  lockBtn.icon = lockBtn:CreateTexture(nil, "ARTWORK"); lockBtn.icon:SetSize(16, 16); lockBtn.icon:SetPoint("CENTER")
+  lockBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+  lockBtn:SetScript("OnClick", function() GearModes_ToggleLock() end)
+  lockBtn:RegisterForDrag("LeftButton")
+  lockBtn:SetScript("OnDragStart", function() if not DB.locked and IsShiftKeyDown() then bar:StartMoving() end end)
+  lockBtn:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
+  lockBtn:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_LEFT"); GameTooltip:AddLine(DB.gearLock and "Gear LOCKED" or "Gear lock")
+    GameTooltip:AddLine("Locked: GearModes swaps nothing - no sets, trinket profiles, weapons or warnings.", 1, 1, 1, true)
+    GameTooltip:AddLine("Click to " .. (DB.gearLock and "unlock" or "lock"), 0.6, 0.6, 0.6); GameTooltip:Show() end)
+  lockBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   specBar = CreateFrame("Button", nil, bar, BackdropTemplateMixin and "BackdropTemplate" or nil)
   specBar:SetHeight(14)
   if specBar.SetBackdrop then
@@ -384,7 +416,7 @@ local function buildWarn()
   warnF:Hide()
 end
 local function checkWarn(worn)
-  if not DB or DB.noWarn then if warnF then warnF:Hide() end return end
+  if not DB or DB.noWarn or DB.gearLock then if warnF then warnF:Hide() end return end
   local m, cs = worn and DB.modes[worn], curSpec()
   local bad = m and m.spec and m.spec > 0 and cs and m.spec ~= cs
   if not bad then mismatchSince = nil; if warnF then warnF.ag:Stop(); warnF:Hide() end return end
@@ -419,11 +451,17 @@ show = function()
       if w and (not worn or DB.active == i) then worn = i end -- several sets worn: the picked one wins
     else b:Hide() end
   end
+  local L = gearLocked()
+  lockBtn:ClearAllPoints(); lockBtn:SetPoint("TOPRIGHT", bar, "TOPLEFT", -6, 0)
+  lockBtn.icon:SetTexture(L and "Interface\\Buttons\\LockButton-Locked-Up" or "Interface\\Buttons\\LockButton-Unlocked-Up")
+  lockBtn.bg:SetColorTexture(L and 0.6 or 0, L and 0.1 or 0, L and 0.1 or 0, L and 0.85 or 0.55)
+  lockBtn:SetAlpha(L and 1 or 0.6)
   for i = 1, n do
     local b = btns[i]
     local lit = (worn == i)
     b.icon:SetDesaturated(not lit); b:SetAlpha(lit and 1 or 0.6); b.glow:SetShown(lit)
-    b.pend:SetShown(DB.active == i and not lit)
+    b.pend:SetShown(DB.active == i and not lit and not L)
+    if L then b:SetAlpha(lit and 0.55 or 0.3) end
   end
   -- talents vs the picked mode
   local m = DB.active and DB.modes[DB.active]
@@ -804,6 +842,7 @@ end)
 BINDING_HEADER_GEARMODES = "GearModes"
 for i = 1, MAXM do _G["BINDING_NAME_GEARMODES_" .. i] = "Mode " .. i end
 BINDING_NAME_GEARMODES_SOLO = "Toggle SOLO (solo/party split)"
+BINDING_NAME_GEARMODES_LOCK = "Toggle gear lock (no swaps)"
 bindNames = function() for i = 1, MAXM do local m = DB and DB.modes[i]; _G["BINDING_NAME_GEARMODES_" .. i] = "Mode " .. i .. ((m and m.name) and (": " .. m.name) or "") end end
 
 SLASH_GEARMODES1 = "/gm"; SLASH_GEARMODES2 = "/gearmodes"
@@ -813,6 +852,7 @@ SlashCmdList.GEARMODES = function(msg)
   local n = tonumber(msg)
   if n then activate(n)
   elseif msg == "solo" then GearModes_ToggleSolo()
+  elseif msg == "gearlock" or msg == "freeze" then GearModes_ToggleLock()
   elseif msg == "lock" then DB.locked = not DB.locked; say(DB.locked and "bar locked" or "bar unlocked (shift-drag to move)")
   elseif msg == "reset" then DB.pos = nil; place()
   elseif msg == "undo" then
@@ -844,7 +884,7 @@ if select(2, UnitClass("player")) == "DRUID" then
     if not (DB and DB.druid and m and m.form) then return "" end
     if m.form == "Caster" then return "/dismount [mounted]\n/cancelform [form]" end
     local sp = known(FORMSPELL[m.form])
-    return sp and ("/dismount [mounted]\n/cast !" .. sp) or ""
+    return sp and ("/dismount [mounted]\n/cast " .. sp) or ""   -- no "!": pressing it again in that form drops to caster (Dec 20)
   end
 
   -- keys: a hidden secure button per mode; keys bound to 'Mode N' click it (PreClick = gear, click = form)
@@ -858,7 +898,7 @@ if select(2, UnitClass("player")) == "DRUID" then
       if not b then
         b = CreateFrame("Button", "GearModesKey" .. i, UIParent, "SecureActionButtonTemplate")
         b:RegisterForClicks("AnyDown"); b:SetAttribute("type", "macro")
-        b:SetScript("PreClick", function(_, _, down) if down and DB then activate(i) end end)
+        b:SetScript("PreClick", function(_, _, down) if down and DB and not DB.gearLock then activate(i) end end) -- locked: form only
         keyBtn[i] = b
       end
       b:SetAttribute("macrotext", formMacro(DB and DB.modes[i]))
@@ -889,8 +929,14 @@ if select(2, UnitClass("player")) == "DRUID" then
     return (IR.SetSwapping or (type(IR.SetsWaiting) == "table" and #IR.SetsWaiting > 0)) and true or false
   end
   local function equip(id, slot) local f = (C_Item and C_Item.EquipItemByName) or EquipItemByName; if f then pcall(f, id, slot) end end
+  -- Dec 21 (user: cat -> caster in raid, resto weapon never came back): equips fail while casting / item locked,
+  -- and the old 4 tries ended after 3s. Now a form change sets 'want' and we keep retrying (every 0.5s, after each
+  -- cast stops, when combat ends) until the weapons match, up to 30s. A mode click or Cast Swap cancels/pauses it.
+  local want, wantUntil = nil, 0
+  function GearModes_FormWant(f) want = f; wantUntil = f and (GetTime() + 30) or 0 end
   local function swapWeapons()
-    if not (DB and DB.druid) or UnitIsDeadOrGhost("player") or IsMounted() or UnitOnTaxi("player") then return end
+    if not (DB and DB.druid) or DB.gearLock or UnitIsDeadOrGhost("player") or IsMounted() or UnitOnTaxi("player") then return end
+    if CastSwap_Busy and CastSwap_Busy() then return end
     if busy() then return end
     local f, pick = curForm(), nil
     local a = DB.active and DB.modes[DB.active]
@@ -906,7 +952,22 @@ if select(2, UnitClass("player")) == "DRUID" then
     if owned(mh) and GetInventoryItemID("player", 16) ~= mh then equip(mh, 16) end
     if owned(idol) and GetInventoryItemID("player", 18) ~= idol then equip(idol, 18) end
     if owned(oh) and GetInventoryItemID("player", 17) ~= oh then C_Timer.After(0.35, function() equip(oh, 17) end) end
+    return mh, oh, idol
   end
+  local function matches(mh, oh, idol)
+    return (not owned(mh) or GetInventoryItemID("player", 16) == mh) and (not owned(oh) or GetInventoryItemID("player", 17) == oh)
+      and (not owned(idol) or GetInventoryItemID("player", 18) == idol)
+  end
+  local retry = CreateFrame("Frame"); local acc = 0
+  retry:RegisterEvent("UNIT_SPELLCAST_STOP"); retry:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP"); retry:RegisterEvent("PLAYER_REGEN_ENABLED")
+  local function tryWant()
+    if not want then return end
+    if GetTime() > wantUntil or curForm() ~= want then want = nil; return end
+    local mh, oh, idol = swapWeapons()
+    if mh ~= nil or oh ~= nil or idol ~= nil then C_Timer.After(0.5, function() if want and matches(mh, oh, idol) then want = nil end end) end
+  end
+  retry:SetScript("OnEvent", function(_, e, unit) if e ~= "PLAYER_REGEN_ENABLED" and unit ~= "player" then return end; C_Timer.After(0.1, tryWant) end)
+  retry:SetScript("OnUpdate", function(_, dt) acc = acc + dt; if acc >= 0.5 then acc = 0; tryWant() end end)
   local function weaponsSoon() for _, d in ipairs({ 0.05, 0.6, 1.5, 3 }) do C_Timer.After(d, swapWeapons) end end
 
   function GearModes_DruidRefresh() setupKeys() end   -- Dec 19: keys only - weapons change on a real form change, not on settings edits
@@ -917,7 +978,7 @@ if select(2, UnitClass("player")) == "DRUID" then
     -- only a REAL form change swaps weapons (UPDATE_SHAPESHIFT_FORM also fires on zoning / buffs; mounting never does)
     if e == "UPDATE_SHAPESHIFT_FORM" then
       local f = curForm()
-      if f ~= owner.lastForm then owner.lastForm = f; weaponsSoon() end
+      if f ~= owner.lastForm then owner.lastForm = f; GearModes_FormWant(f); weaponsSoon() end
       return
     end
     if e == "PLAYER_MOUNT_DISPLAY_CHANGED" then return end

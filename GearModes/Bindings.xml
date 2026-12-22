@@ -6,4 +6,5 @@
   <Binding name="GEARMODES_5" category="ADDONS">GearModes_Activate(5)</Binding>
   <Binding name="GEARMODES_6" category="ADDONS">GearModes_Activate(6)</Binding>
   <Binding name="GEARMODES_SOLO" category="ADDONS">GearModes_ToggleSolo()</Binding>
+  <Binding name="GEARMODES_LOCK" category="ADDONS">GearModes_ToggleLock()</Binding>
 </Bindings>

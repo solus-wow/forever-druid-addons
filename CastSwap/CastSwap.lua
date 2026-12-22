@@ -42,7 +42,11 @@ local function locked()
   return false
 end
 local dbg = false
-local function D(m) if dbg then print("|cff66ccffCast Swap|r |cff999999" .. m .. "|r") end end
+local function D(m)
+  if dbg then print("|cff66ccffCast Swap|r |cff999999" .. m .. "|r") end
+  -- Dec 20: always keep the last 80 debug lines in the SV (CastSwapDB.log) so Claude can read a failed swap after /reload
+  if DB then DB.log = DB.log or {}; table.insert(DB.log, string.format("%s %.1f %s", date("%H:%M:%S"), GetTime() % 1000, m)); while #DB.log > 80 do table.remove(DB.log, 1) end end
+end
 local function putBack(try)
   try = try or 1
   if not saved then return end
@@ -50,26 +54,64 @@ local function putBack(try)
   if locked() and try < 10 then C_Timer.After(0.3, function() putBack(try + 1) end) return end
   local back = saved; saved = nil
   local combat = inCombat()
+  -- Dec 22 FIX (user: staff stuck on mid-run, always after INSTANT Moonfire): the put-back ran before the staff
+  -- swap had landed -> slot still showed the old weapon -> skipped -> staff arrived after and stayed. Now re-check
+  -- at 0.6/1.5/3/5s and re-equip any slot that isn't back, unless a new Cast Swap started meanwhile.
+  for _, d in ipairs({ 0.6, 1.5, 3, 5 }) do
+    C_Timer.After(d, function()
+      if saved then return end
+      for slot, id in pairs(back) do
+        if id and id > 0 and GetInventoryItemID("player", slot) ~= id and count(id) > 0
+          and (not inCombat() or COMBAT_SLOTS[slot]) and not IsInventoryItemLocked(slot) then
+          D(("re-check %.1fs: slot %d not back, equip %d"):format(d, slot, id))
+          if slot == 17 then C_Timer.After(0.35, function() if not saved then equip(id, 17) end end) else equip(id, slot) end
+        end
+      end
+    end)
+  end
   for slot, id in pairs(back) do
     if id and id > 0 and GetInventoryItemID("player", slot) ~= id and (not combat or COMBAT_SLOTS[slot]) then
+      D("equip back slot " .. slot .. " id " .. id .. (combat and " (combat)" or ""))
       if slot == 17 then C_Timer.After(0.35, function() equip(id, 17) end) else equip(id, slot) end
-    end
+    else D("skip slot " .. slot .. " saved " .. tostring(id) .. " worn " .. tostring((GetInventoryItemID("player", slot))) .. (combat and " (combat)" or "")) end
   end
+  C_Timer.After(1, function() D("after putback: MH " .. tostring((GetInventoryItemID("player", 16))) .. " OH " .. tostring((GetInventoryItemID("player", 17)))) end)
 end
+-- Dec 20 FIX (user: not swapping back): UnitChannelInfo/UnitCastingInfo are SECRET in combat on this client ->
+-- busyCasting() always said "busy" -> nothing ever went back. Now cast/channel state comes from our own START/STOP
+-- events (events still fire, only their values are hidden); SpellIsTargeting is plain.
+local casting, channeling = false, false
 local function busyCasting()
-  local ok, b = pcall(function()
-    return (SpellIsTargeting and SpellIsTargeting()) or (UnitChannelInfo and UnitChannelInfo("player"))
-      or (UnitCastingInfo and UnitCastingInfo("player")) or false
-  end)
-  if not ok then return true end -- unreadable: let the stop events decide
-  if issecretvalue and issecretvalue(b) then return true end
-  return b and true or false
+  local tg = false
+  pcall(function() tg = SpellIsTargeting and SpellIsTargeting() and true or false end)
+  if issecretvalue and issecretvalue(tg) then tg = false end
+  return tg or casting or channeling
 end
 -- safety net: a cancelled targeting cursor or a cast that never starts fires no stop event
+-- Dec 20 (user): hard TIMEOUT = the swap spell's cast time (or learned channel length, default 10s) + 4s for
+-- aiming/latency -> gear goes back no matter what the cast state says.
+-- Dec 20b (user: "cast time plus .5s, we can't have bad heals that long"): the clock starts when the cast /
+-- channel actually STARTS (aiming a Hurricane circle doesn't count; cast not started within 1s and not aiming = back).
+local limit, startedAt = 60, nil
 local function watch(t0)
   if not activeSpell then return end
-  if GetTime() - t0 > 1 and (not busyCasting() or GetTime() - t0 > 60) then activeSpell = nil; putBack(); return end
-  C_Timer.After(0.5, function() watch(t0) end)
+  local now = GetTime()
+  local function back(why) D(why); activeSpell = nil; casting, channeling = false, false; startedAt = nil; putBack() end
+  if startedAt then
+    if now - startedAt > limit then return back(string.format("timeout %.1fs", limit)) end
+  else
+    local aiming = false; pcall(function() aiming = SpellIsTargeting and SpellIsTargeting() and true or false end)
+    if issecretvalue and issecretvalue(aiming) then aiming = false end
+    if now - t0 > 15 or (now - t0 > 1 and not aiming) then return back("cast never started") end
+  end
+  C_Timer.After(0.1, function() watch(t0) end)
+end
+local function timeoutFor(spell)
+  local ct
+  pcall(function() local i = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spell); ct = i and i.castTime end)
+  if issecretvalue and issecretvalue(ct) then ct = nil end
+  local base = (ct and ct > 0) and (ct / 1000) or ((DB.dur and DB.dur[spell]) or 10)
+  return base + 0.5
 end
 
 -- Dec 19 (user: staff didn't switch back): independent backstop - once you've been NOT casting / channeling /
@@ -81,6 +123,7 @@ C_Timer.NewTicker(1, function()
   idleTicks = idleTicks + 1
   if idleTicks >= 2 then D("backstop: not casting any more"); activeSpell = nil; idleTicks = 0; putBack() end
 end)
+function CastSwap_Busy() return saved ~= nil end -- GearModes: don't fight the casting swap
 function CastSwap_Go(spell)
   if not DB then return end
   if type(spell) == "number" then spell = DB.spells[spell] end -- old index macros
@@ -97,13 +140,15 @@ function CastSwap_Go(spell)
   for slot in pairs(plan) do if saved[slot] == nil then saved[slot] = GetInventoryItemID("player", slot) or 0 end end
   if plan[16] and saved[17] == nil then saved[17] = GetInventoryItemID("player", 17) or 0 end -- a 2H knocks the off-hand off
   activeSpell = type(spell) == "string" and spell or "?"
+  limit = timeoutFor(activeSpell)
   idleTicks = -2 -- give the cast a moment to start
   local n = 0; for _ in pairs(plan) do n = n + 1 end
   D("go: " .. activeSpell .. ", swapping " .. n .. " slot(s)" .. (combat and " (combat: weapons only)" or ""))
   for slot, id in pairs(plan) do
     if slot == 17 then C_Timer.After(0.35, function() equip(id, 17) end) else equip(id, slot) end
   end
-  local t0 = GetTime(); C_Timer.After(0.5, function() watch(t0) end)
+  startedAt = nil
+  local t0 = GetTime(); C_Timer.After(0.1, function() watch(t0) end)
 end
 -- old Hurricane Staff macros keep working
 function HurricaneStaff_Swap() CastSwap_Go("Hurricane") end
@@ -111,7 +156,7 @@ function HurricaneStaff_Swap() CastSwap_Go("Hurricane") end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 for _, x in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_FAILED",
-  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED" }) do ev:RegisterUnitEvent(x, "player") end
+  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START" }) do ev:RegisterUnitEvent(x, "player") end
 
 local function spellNameOf(id)
   local ok, n = pcall(function()
@@ -147,10 +192,29 @@ ev:SetScript("OnEvent", function(_, e, a1, _, spellID)
     end
     return
   end
+  if e == "UNIT_SPELLCAST_START" then casting = true; if activeSpell and not startedAt then startedAt = GetTime() end; return
+  elseif e == "UNIT_SPELLCAST_CHANNEL_START" then channeling = true; DB.chT = GetTime(); if activeSpell then startedAt = GetTime() end; return
+  elseif e == "UNIT_SPELLCAST_STOP" then casting = false
+  elseif e == "UNIT_SPELLCAST_INTERRUPTED" then casting = false; channeling = false
+  elseif e == "UNIT_SPELLCAST_CHANNEL_STOP" then
+    channeling = false
+    if activeSpell and activeSpell ~= "?" and DB.chT then   -- learn the channel length (timeout base)
+      local d = GetTime() - DB.chT
+      if d > 2 and d < 30 then DB.dur = DB.dur or {}; DB.dur[activeSpell] = math.max(d, (DB.dur[activeSpell] or 0)) end
+    end
+  end
   if not activeSpell then return end
   local nm = spellNameOf(spellID)
   D(e:gsub("UNIT_SPELLCAST_", "") .. " " .. tostring(nm or "?"))
-  if nm and activeSpell ~= "?" and nm:lower() ~= activeSpell:lower() then return end -- some other spell
+  if nm and activeSpell ~= "?" and nm:lower() ~= activeSpell:lower() then
+    -- Dec 20 (user): casting any spell that is NOT one of your Cast Swap spells = put the gear back now
+    local reg = false
+    for _, sp in ipairs(DB.spells or {}) do if sp:lower() == nm:lower() then reg = true end end
+    if not reg and (e == "UNIT_SPELLCAST_SUCCEEDED" or e == "UNIT_SPELLCAST_STOP") then
+      D("other spell " .. nm .. " - gear back"); activeSpell = nil; putBack()
+    end
+    return
+  end
   -- finished? (instant casts: SUCCEEDED only; cast-time: STOP; channels: CHANNEL_STOP)
   C_Timer.After(0.2, function()
     if not activeSpell then return end
